@@ -1,12 +1,27 @@
-# Vesper Edit · bd-edit
+# Vesper Edit
 
-<img align="right" src="assets/repo-mark.svg" width="96" height="96" alt="Vesper Edit document mark">
+<img align="right" src="assets/icons/hicolor/256x256/apps/org.babydragon.edit.png" width="112" alt="Vesper Edit application icon">
 
-A native GPUI text and source editor for Vesper Linux and the Baby Dragon
-desktop. The shared `bd-editor` engine owns the document and undo history,
-`bd-gui` supplies native editing and theme roles, `bd-search` handles navigation
-and search, and `bd-git` reads local Git state. No AI dependency or background
-service. Synweft remains the collaborative workspace.
+**A native text and code editor that puts your document first.**
+
+Open a file, edit immediately, or bring in a project only when you need it.
+Vesper Edit combines straightforward editing, tabs, split views, fast local
+search and Git hints without an AI service or automatic file writes.
+
+Part of [Baby Dragon](https://github.com/vesper-dynamics/baby-dragon) for Vesper
+Linux. **Development preview** — usable for local text and source editing;
+not a full IDE, parser or LSP client.
+
+![Vesper Edit showing Rust source with syntax colors and a Markdown file in two editor panes](assets/screenshots/main.png)
+
+*Real native editor captured in an isolated nested Wayland session using a synthetic sample project.*
+
+## Quick start
+
+Build with the pinned Rust compiler and Linux GPUI build/runtime dependencies.
+Keep the required [Baby Dragon sibling checkouts](https://github.com/vesper-dynamics/baby-dragon#run-something)
+side by side; from the integration repository use `./scripts/guide --deps bd-edit`
+for the exact list. From this checkout:
 
 ```sh
 cargo build --locked
@@ -14,6 +29,8 @@ cargo build --locked
 ./target/debug/bd-edit /absolute/project /absolute/project/src/main.rs
 ./target/debug/bd-edit --split /absolute/file1 /absolute/file2
 ```
+
+## Features
 
 - Document-first layout. The project explorer starts collapsed even when a
   project is supplied; toggle it with **Project** or Ctrl+B. Ctrl+P reveals
@@ -40,7 +57,7 @@ directory links. Project content search is explicit, bounded, and local.
 Ordinary edits and clipboard operations use the shared native field; there is
 no autosave, network lookup, or persistent index. Input is bounded to 512 KiB
 per document, 32 open tabs, 4,000 project entries and 200 search hits.
-This is a development editor, not yet a full IDE, parser or LSP client.
+The shared `bd-editor` engine owns the document and undo history, `bd-gui` provides native editing and theme roles, `bd-search` handles project search, and `bd-git` reads local Git state. [Synweft](https://github.com/vesper-dynamics/synweft) remains the collaborative workspace.
 
 ## Desktop entry
 
@@ -59,3 +76,5 @@ compositor and viewer binaries (no physical display or host bus), and captures
 only its synthetic source file window.
 
 [Architecture](docs/architecture.md) · [Handoff](HANDOFF.md) · [Roadmap](ROADMAP.md)
+
+[Baby Dragon family mark](assets/repo-mark.svg)
