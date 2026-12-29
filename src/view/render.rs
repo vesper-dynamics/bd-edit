@@ -18,16 +18,38 @@ fn available(ok: bool) -> ActionAvailability {
 impl EditView {
     fn chrome(&self, w: &Window, cx: &mut Context<Self>) -> Div {
         let client = matches!(w.window_decorations(), gpui::Decorations::Client { .. });
-        let controls = w.window_controls();
-        let maximized = w.is_maximized();
+        let wide = w.viewport_size().width >= px(770.);
+        // Bound the tab strip to its useful intrinsic width so unused
+        // header space remains draggable rather than a giant empty widget.
+        let tab_width: f32 = self
+            .tabs
+            .iter()
+            .map(|tab| {
+                let chars = tab
+                    .base
+                    .path()
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .chars()
+                    .count()
+                    .min(24);
+                62. + chars as f32 * 7.5
+            })
+            .sum();
+        let room = (f32::from(w.viewport_size().width) - 450.).max(30.);
         titlebar_shell()
+            .when(client && !w.is_maximized() && !w.is_fullscreen(), |d| {
+                d.rounded_t_xl()
+            })
             .child(
                 row()
                     .h_full()
-                    .px_2()
-                    .gap_2()
+                    .px_1()
+                    .gap_1()
+                    .flex_none()
                     .child(icon_view(Icon::Review, 18., Role::Accent))
-                    .child("Vesper · Edit")
+                    .when(wide && self.tabs.is_empty(), |d| d.child("Vesper · Edit"))
                     .when(client, |d| {
                         d.on_mouse_down(gpui::MouseButton::Left, |e, w, _| {
                             if e.click_count == 2 {
@@ -41,51 +63,35 @@ impl EditView {
                         })
                     }),
             )
-            .when(client && !w.is_maximized() && !w.is_fullscreen(), |d| {
-                d.rounded_t_xl()
-            })
-            .child(drag_spacer(client))
-            .when(client, |d| {
-                d.when(controls.minimize, |d| {
-                    d.child(
-                        icon_button("win-min", Icon::Minimize, "Minimize", false)
-                            .on_click(|_, w, _| w.minimize_window()),
-                    )
-                })
-                .when(controls.maximize, |d| {
-                    d.child(
-                        icon_button(
-                            "win-max",
-                            if maximized {
-                                Icon::Restore
-                            } else {
-                                Icon::Maximize
-                            },
-                            "Maximize / restore",
-                            false,
-                        )
-                        .on_click(|_, w, _| w.zoom_window()),
-                    )
-                })
-                .child(
-                    icon_button("win-close", Icon::Close, "Close", false).on_click(cx.listener(
-                        |v, _, w, cx| {
-                            if v.can_close(cx) {
-                                w.remove_window()
-                            }
-                        },
-                    )),
+            .child(self.file_actions(w, cx))
+            .when(!self.tabs.is_empty(), |d| {
+                d.child(
+                    div()
+                        .flex_none()
+                        .min_w(px(0.))
+                        .w(px(tab_width.min(room)))
+                        .child(self.tabs(cx)),
                 )
             })
+            .child(drag_spacer(client))
+            .child(self.view_actions(w, cx))
+            .when(client, |d| {
+                d.child(bd_gui::header_window_buttons(
+                    w,
+                    cx.listener(|v, _, w, cx| {
+                        if v.can_close(cx) {
+                            w.remove_window()
+                        }
+                    }),
+                ))
+            })
     }
-    fn toolbar(&self, w: &Window, cx: &mut Context<Self>) -> Div {
+    fn file_actions(&self, w: &Window, cx: &mut Context<Self>) -> Div {
         let current = self.focused(w, cx).and_then(|id| self.tab(id));
         let dirty = current.is_some_and(|t| t.dirty);
         row()
             .gap_1()
-            .px_3()
-            .py_1()
-            .flex_wrap()
+            .flex_none()
             .child(action_button(
                 "browse-files",
                 "Open",
@@ -113,7 +119,12 @@ impl EditView {
                     cx.listener(|v, _, w, cx| v.save(w, cx)),
                 ))
             })
-            .child(div().flex_1())
+    }
+    fn view_actions(&self, w: &Window, cx: &mut Context<Self>) -> Div {
+        let current = self.focused(w, cx).and_then(|id| self.tab(id));
+        row()
+            .gap_1()
+            .flex_none()
             .child(
                 icon_button(
                     "toggle-project",
@@ -221,8 +232,8 @@ impl EditView {
         bd_gui::card()
             .id("more-menu")
             .absolute()
-            .right(px(12.))
-            .top(px(79.))
+            .right(bd_gui::header_menu_right(w))
+            .top(px(bd_gui::HEADER_HEIGHT + 1.))
             .w(px(252.))
             .max_h((w.viewport_size().height - px(92.)).max(px(100.)))
             .overflow_y_scroll()
@@ -324,16 +335,24 @@ impl EditView {
             ))
     }
     fn tabs(&self, cx: &mut Context<Self>) -> Div {
-        let mut result = row().gap_1().py_1().px_2();
+        let mut result = row().gap_1().px_1();
         for t in &self.tabs {
             let id = t.id;
             let label = format!(
                 "{}{}",
-                t.base
-                    .path()
-                    .file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy(),
+                {
+                    let name = t
+                        .base
+                        .path()
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy();
+                    if name.chars().count() > 24 {
+                        format!("{}…", name.chars().take(23).collect::<String>())
+                    } else {
+                        name.into_owned()
+                    }
+                },
                 if t.dirty { " •" } else { "" }
             );
             result = result.child(
@@ -689,14 +708,13 @@ impl gpui::Render for EditView {
             .text_color(color(Role::Body))
             .on_key_down(cx.listener(Self::key))
             .child(self.chrome(w, cx))
-            .child(self.toolbar(w, cx))
             .when(self.more_open, |d| {
                 d.child(gpui::deferred(
                     div()
                         .absolute()
                         .left_0()
                         .right_0()
-                        .top(px(79.))
+                        .top(px(bd_gui::HEADER_HEIGHT + 1.))
                         .bottom_0()
                         .occlude()
                         .on_mouse_down(
@@ -729,7 +747,6 @@ impl gpui::Render for EditView {
                             .flex_1()
                             .min_w(px(0.))
                             .min_h(px(0.))
-                            .when(!self.tabs.is_empty(), |d| d.child(self.tabs(cx)))
                             .when(self.mode != SearchMode::Quick, |d| {
                                 d.child(self.search_bar(cx))
                             })

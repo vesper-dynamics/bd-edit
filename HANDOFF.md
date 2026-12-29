@@ -35,3 +35,10 @@ the editor also requests transparent client window corners when floating.
 Strict checks and private empty/single/split renders, actual More opening
 and outside dismissal, native shortcuts and stale discard refusal cover
 the change. No physical window or user document was touched.
+
+Unified floating editor header: Open/New/Save, compact scrollable document
+tabs, project/find and More share the same 42px draggable titlebar and
+window controls. The document no longer loses separate toolbar/tab rows.
+The More menu is aligned below its command, not the close button. The
+actual isolated empty/single/split captures and independent More open/
+dismiss test passed. Existing guarded close, save and input checks passed.

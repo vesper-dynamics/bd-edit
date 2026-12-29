@@ -32,7 +32,7 @@ cargo build --locked
 
 ## Features
 
-- Quiet default toolbar: Open, New, contextual Save, project and find icons. **More** opens an anchored menu without moving the document. Path entry, editing modes, split and project search appear only when requested.
+- Unified header: Open, New, contextual Save, scrollable document tabs, project and find icons share the 42px titlebar. **More** opens an anchored menu without moving the document. Path entry, editing modes, split and project search appear only when requested.
 - Document-first layout. The project explorer starts collapsed even when a
   project is supplied; toggle it with the project icon or Ctrl+B. Ctrl+P reveals
   Quick Open. Explicit project selection, virtual collapsible tree, tabs

@@ -109,7 +109,7 @@ def click(x,y):key("click",g["x"]+x+offset[0],g["y"]+y+offset[1])
 def shot(name):
     time.sleep(.4)
     subprocess.run([os.environ["CAPTURE"],str(pathlib.Path(os.environ["LOGS"])/(name+".png"))],env=dict(nested,BD_APPEARANCE_CAPTURE="private"),check=True,timeout=6)
-click(g["width"]-40,62)
+click(g["width"]-142,21)
 shot("more")
 click(700,500)
 shot("dismissed")
@@ -118,7 +118,7 @@ try:
 except ImportError:
     print("Optional menu pixel assertion skipped")
 else:
-    crop=(g["x"]+g["width"]-265,g["y"]+85,g["x"]+g["width"]-8,g["y"]+330)
+    crop=(g["x"]+g["width"]-370,g["y"]+48,g["x"]+g["width"]-112,g["y"]+300)
     def pixels(name):return Image.open(pathlib.Path(os.environ["LOGS"])/(name+".png")).convert("RGB").crop(crop)
     assert ImageChops.difference(pixels("editor"),pixels("more")).getbbox(),"More menu did not open"
     assert not ImageChops.difference(pixels("editor"),pixels("dismissed")).getbbox(),"More menu did not dismiss"
