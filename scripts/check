@@ -25,3 +25,6 @@ if command -v gio >/dev/null && command -v update-desktop-database >/dev/null;th
  done
  test ! -e "$tmp/config/mimeapps.list"
 fi
+if [ -f assets/icons/hicolor/256x256/apps/org.babydragon.edit.png ]; then
+ cmp assets/icons/hicolor/256x256/apps/org.babydragon.edit.png "$tmp/staged/share/icons/hicolor/256x256/apps/org.babydragon.edit.png"
+fi

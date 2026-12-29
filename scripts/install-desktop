@@ -12,3 +12,9 @@ install -D -m755 "$target/$profile/bd-edit" "$prefix/bin/bd-edit"
 install -D -m644 "$root/assets/org.babydragon.edit.desktop" "$prefix/share/applications/org.babydragon.edit.desktop"
 install -D -m644 "$root/assets/icons/hicolor/scalable/apps/org.babydragon.edit.svg" "$prefix/share/icons/hicolor/scalable/apps/org.babydragon.edit.svg"
 install -D -m644 "$root/assets/babydragon-mimeapps.list" "$prefix/share/applications/babydragon-mimeapps.list"
+# Prefer approved Concept B raster variants at their exact installed sizes.
+for icon in "$root"/assets/icons/hicolor/*/apps/org.babydragon.edit.png; do
+    [ -f "$icon" ] || continue
+    size=$(basename "$(dirname "$(dirname "$icon")")")
+    install -D -m644 "$icon" "$prefix/share/icons/hicolor/$size/apps/org.babydragon.edit.png"
+done
