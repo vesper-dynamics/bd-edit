@@ -22,3 +22,16 @@ not user MIME configuration. Physical keys, actual chooser selection,
 multilingual composition, complete screen-reader navigation, large files,
 full grammar, syntax state across lines and application save coordination
 on native session logout require further testing or development.
+
+## Everyday editing surface
+Open, New, contextual Save, project/find icons and More are the normal
+toolbar. Advanced actions and keymaps are in an anchored menu that
+dismisses without moving the document; open/new/copy paths and active
+search controls only appear when requested. No permanent instructions,
+document-path rows or empty chrome. Close on an unsaved tab stages an
+explicit exact-revision review. File writes remain in existing guarded
+save paths. Shared rounded controls and quieter separators apply suite-wide;
+the editor also requests transparent client window corners when floating.
+Strict checks and private empty/single/split renders, actual More opening
+and outside dismissal, native shortcuts and stale discard refusal cover
+the change. No physical window or user document was touched.

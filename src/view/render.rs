@@ -1,5 +1,5 @@
 //! Native chrome, virtual tree, tab row and one or two shared document surfaces.
-use super::{EditView, SearchMode};
+use super::{EditView, FileAction, SearchMode};
 use bd_editor::document::bindings::Keymap;
 use bd_gui::{
     ActionAvailability, ButtonVariant, Icon, Role, action_button, col, color, divider_h, divider_v,
@@ -41,6 +41,9 @@ impl EditView {
                         })
                     }),
             )
+            .when(client && !w.is_maximized() && !w.is_fullscreen(), |d| {
+                d.rounded_t_xl()
+            })
             .child(drag_spacer(client))
             .when(client, |d| {
                 d.when(controls.minimize, |d| {
@@ -79,38 +82,84 @@ impl EditView {
         let current = self.focused(w, cx).and_then(|id| self.tab(id));
         let dirty = current.is_some_and(|t| t.dirty);
         row()
-            .gap_2()
+            .gap_1()
+            .px_3()
             .py_1()
-            .px_2()
             .flex_wrap()
             .child(action_button(
-                "save",
-                "Save",
-                ButtonVariant::Primary,
-                available(dirty && !self.busy),
-                cx.listener(|v, _, w, cx| v.save(w, cx)),
+                "browse-files",
+                "Open",
+                ButtonVariant::Ghost,
+                available(!self.busy && !self.picking),
+                cx.listener(|v, _, w, cx| v.browse(false, w, cx)),
             ))
             .child(action_button(
-                "split",
-                if self.split { "Unsplit" } else { "Split" },
-                ButtonVariant::Secondary,
-                available(self.tabs.len() > 1 || self.split),
-                cx.listener(|v, _, _, cx| v.toggle_split(cx)),
+                "new",
+                "New",
+                ButtonVariant::Ghost,
+                available(!self.busy && !self.picking),
+                cx.listener(|v, _, w, cx| v.begin_file_action(FileAction::New, w, cx)),
             ))
+            .when(current.is_some(), |d| {
+                d.child(action_button(
+                    "save",
+                    "Save",
+                    if dirty {
+                        ButtonVariant::Primary
+                    } else {
+                        ButtonVariant::Ghost
+                    },
+                    available(dirty && !self.busy),
+                    cx.listener(|v, _, w, cx| v.save(w, cx)),
+                ))
+            })
+            .child(div().flex_1())
+            .child(
+                icon_button(
+                    "toggle-project",
+                    Icon::PanelLeft,
+                    "Project · Ctrl+B",
+                    self.project_visible,
+                )
+                .on_click(cx.listener(|v, _, w, cx| v.toggle_project(w, cx))),
+            )
+            .when(current.is_some(), |d| {
+                d.child(
+                    icon_button(
+                        "find",
+                        Icon::Search,
+                        "Find · Ctrl+F",
+                        matches!(self.mode, SearchMode::Find | SearchMode::Replace),
+                    )
+                    .on_click(cx.listener(|v, _, w, cx| v.show(SearchMode::Find, w, cx))),
+                )
+            })
             .child(action_button(
-                "toggle-project",
-                if self.project_visible {
-                    "Hide project"
-                } else {
-                    "Project"
-                },
-                if self.project_visible {
+                "more",
+                "More",
+                if self.more_open {
                     ButtonVariant::Primary
                 } else {
-                    ButtonVariant::Secondary
+                    ButtonVariant::Ghost
                 },
                 ActionAvailability::Ready,
-                cx.listener(|v, _, w, cx| v.toggle_project(w, cx)),
+                cx.listener(|v, _, _, cx| {
+                    v.more_open = !v.more_open;
+                    cx.notify()
+                }),
+            ))
+    }
+    fn more(&self, w: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let current = self.focused(w, cx);
+        let dirty = current.and_then(|id| self.tab(id)).is_some_and(|t| t.dirty);
+        let mut tools = col()
+            .gap_1()
+            .child(action_button(
+                "open-path",
+                "Open path…",
+                ButtonVariant::Ghost,
+                available(!self.busy),
+                cx.listener(|v, _, w, cx| v.begin_file_action(FileAction::OpenPath, w, cx)),
             ))
             .child(action_button(
                 "quick",
@@ -127,60 +176,152 @@ impl EditView {
                 cx.listener(|v, _, w, cx| v.show(SearchMode::Project, w, cx)),
             ))
             .child(action_button(
-                "find",
-                "Find",
-                ButtonVariant::Ghost,
-                available(current.is_some()),
-                cx.listener(|v, _, w, cx| v.show(SearchMode::Find, w, cx)),
-            ))
-            .child(action_button(
                 "replace",
                 "Replace",
                 ButtonVariant::Ghost,
                 available(current.is_some()),
                 cx.listener(|v, _, w, cx| v.show(SearchMode::Replace, w, cx)),
             ))
-            .child(div().flex_1())
-            .children(
-                [
-                    (Keymap::Code, "Code"),
-                    (Keymap::Vim, "Vim"),
-                    (Keymap::Helix, "Helix"),
-                ]
-                .into_iter()
-                .map(|(map, label)| {
-                    action_button(
-                        label,
-                        label,
-                        ButtonVariant::Ghost,
-                        available(current.is_some()),
-                        cx.listener(move |v, _, w, cx| v.change_map(map, w, cx)),
-                    )
-                }),
-            )
             .child(action_button(
-                "discard",
-                if self.discard_pending.is_some() {
-                    "Confirm Discard"
+                "split",
+                if self.split {
+                    "Merge panes"
                 } else {
-                    "Discard tab"
+                    "Split panes"
                 },
-                ButtonVariant::Secondary,
-                available(dirty && !self.busy),
-                cx.listener(|v, _, w, cx| v.discard_tab(w, cx)),
-            ))
-            .when(self.discard_pending.is_some(), |d| {
-                d.child(action_button(
-                    "cancel-discard",
-                    "Cancel",
+                ButtonVariant::Ghost,
+                available(self.tabs.len() > 1 || self.split),
+                cx.listener(|v, _, _, cx| {
+                    v.toggle_split(cx);
+                    v.more_open = false;
+                    cx.notify()
+                }),
+            ));
+        if let Some(id) = current {
+            tools = tools
+                .child(action_button(
+                    "save-copy",
+                    "Save copy…",
                     ButtonVariant::Ghost,
-                    ActionAvailability::Ready,
-                    cx.listener(|v, _, _, cx| {
-                        v.discard_pending = None;
-                        cx.notify()
+                    available(!self.busy),
+                    cx.listener(move |v, _, w, cx| {
+                        v.begin_file_action(FileAction::Copy(id), w, cx)
                     }),
                 ))
+                .when(dirty, |d| {
+                    d.child(action_button(
+                        "discard",
+                        "Discard tab…",
+                        ButtonVariant::Ghost,
+                        available(!self.busy),
+                        cx.listener(move |v, _, _, cx| v.stage_discard(id, cx)),
+                    ))
+                });
+        }
+        bd_gui::card()
+            .id("more-menu")
+            .absolute()
+            .right(px(12.))
+            .top(px(79.))
+            .w(px(252.))
+            .max_h((w.viewport_size().height - px(92.)).max(px(100.)))
+            .overflow_y_scroll()
+            .occlude()
+            .shadow_lg()
+            .flex()
+            .flex_col()
+            .p_2()
+            .gap_1()
+            .child(tools)
+            .when(current.is_some(), |d| {
+                d.child(
+                    col().gap_1().child(section_label("Editing mode")).child(
+                        row().gap_1().children(
+                            [
+                                (Keymap::Code, "Code"),
+                                (Keymap::Vim, "Vim"),
+                                (Keymap::Helix, "Helix"),
+                            ]
+                            .into_iter()
+                            .map(|(map, label)| {
+                                action_button(
+                                    label,
+                                    label,
+                                    ButtonVariant::Ghost,
+                                    ActionAvailability::Ready,
+                                    cx.listener(move |v, _, w, cx| {
+                                        v.change_map(map, w, cx);
+                                        v.more_open = false;
+                                        cx.notify()
+                                    }),
+                                )
+                            }),
+                        ),
+                    ),
+                )
             })
+    }
+    fn file_sheet(&self, cx: &mut Context<Self>) -> Div {
+        let label = match self.file_action {
+            Some(FileAction::New) => "Create new file",
+            Some(FileAction::Copy(_)) => "Save copy",
+            _ => "Open file",
+        };
+        row()
+            .gap_2()
+            .px_3()
+            .py_2()
+            .bg(color(Role::Panel))
+            .child(div().flex_1().child(self.file_path.clone()))
+            .child(action_button(
+                "confirm-path",
+                label,
+                ButtonVariant::Primary,
+                available(!self.busy && !self.file_path.read(cx).text().trim().is_empty()),
+                cx.listener(|v, _, w, cx| v.confirm_file_action(w, cx)),
+            ))
+            .child(action_button(
+                "cancel-path",
+                "Cancel",
+                ButtonVariant::Ghost,
+                ActionAvailability::Ready,
+                cx.listener(|v, _, w, cx| v.cancel_file_action(w, cx)),
+            ))
+    }
+    fn discard_review(&self, cx: &mut Context<Self>) -> Div {
+        let name = self
+            .discard_pending
+            .and_then(|(id, _)| self.tab(id))
+            .and_then(|t| t.base.path().file_name())
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        row()
+            .gap_2()
+            .px_3()
+            .py_2()
+            .bg(color(Role::Panel))
+            .child(
+                div()
+                    .flex_1()
+                    .child(format!("Discard unsaved changes to {name}?")),
+            )
+            .child(action_button(
+                "confirm-discard",
+                "Discard changes",
+                ButtonVariant::Danger,
+                available(!self.busy),
+                cx.listener(|v, _, w, cx| v.confirm_discard(w, cx)),
+            ))
+            .child(action_button(
+                "cancel-discard",
+                "Keep editing",
+                ButtonVariant::Secondary,
+                ActionAvailability::Ready,
+                cx.listener(|v, _, _, cx| {
+                    v.discard_pending = None;
+                    cx.notify()
+                }),
+            ))
     }
     fn tabs(&self, cx: &mut Context<Self>) -> Div {
         let mut result = row().gap_1().py_1().px_2();
@@ -206,7 +347,7 @@ impl EditView {
                             if Some(id) == self.target {
                                 ButtonVariant::Primary
                             } else {
-                                ButtonVariant::Secondary
+                                ButtonVariant::Ghost
                             },
                             ActionAvailability::Ready,
                             cx.listener(move |v, _, w, cx| v.focus_tab(id, w, cx)),
@@ -315,25 +456,45 @@ impl EditView {
             .gap_2()
             .p_2()
             .bg(color(Role::Panel))
-            .child(section_label("PROJECT"))
-            .child(self.project_path.clone())
-            .child(action_button(
-                "browse-project",
-                "Browse folder",
-                ButtonVariant::Secondary,
-                available(!self.busy && !self.picking),
-                cx.listener(|v, _, w, cx| v.browse(true, w, cx)),
-            ))
-            .child(action_button(
-                "open-project",
-                "Open / refresh project",
-                ButtonVariant::Secondary,
-                available(!self.busy),
-                cx.listener(|v, _, _, cx| {
-                    v.open_project(PathBuf::from(v.project_path.read(cx).text().trim()), cx)
-                }),
-            ))
-            .child(self.quick.clone())
+            .child(
+                row()
+                    .justify_between()
+                    .child(
+                        div().flex_1().truncate().child(
+                            self.catalog
+                                .as_ref()
+                                .and_then(|c| c.root.file_name())
+                                .map(|n| n.to_string_lossy().into_owned())
+                                .unwrap_or_else(|| "Project".into()),
+                        ),
+                    )
+                    .child(
+                        icon_button("browse-project", Icon::Files, "Open folder", false)
+                            .on_click(cx.listener(|v, _, w, cx| v.browse(true, w, cx))),
+                    )
+                    .when(self.catalog.is_some(), |d| {
+                        d.child(
+                            icon_button("refresh-project", Icon::Refresh, "Refresh project", false)
+                                .on_click(cx.listener(|v, _, _, cx| {
+                                    if let Some(root) = v.catalog.as_ref().map(|c| c.root.clone()) {
+                                        v.open_project(root, cx)
+                                    }
+                                })),
+                        )
+                    }),
+            )
+            .when(self.catalog.is_none(), |d| {
+                d.child(self.project_path.clone()).child(action_button(
+                    "open-project",
+                    "Open folder path",
+                    ButtonVariant::Secondary,
+                    available(!self.busy),
+                    cx.listener(|v, _, _, cx| {
+                        v.open_project(PathBuf::from(v.project_path.read(cx).text().trim()), cx)
+                    }),
+                ))
+            })
+            .when(self.catalog.is_some(), |d| d.child(self.quick.clone()))
             .child(div().flex_1().min_h(px(0.)).child(list))
             .child(
                 div()
@@ -343,23 +504,105 @@ impl EditView {
             )
     }
     fn search_bar(&self, cx: &mut Context<Self>) -> Div {
-        let mut root = col().gap_2().p_2().bg(color(Role::Panel));
-        match self.mode{
-            SearchMode::Quick=>{root=root.child(div().text_size(bd_gui::TypeScale::sm()).text_color(color(Role::Muted)).child("Ctrl+B Project · Ctrl+P Quick Open · Ctrl+Shift+F Project Search · Ctrl+F Find · Ctrl+S Save"))}
-            SearchMode::Project=>{
-                root=root.child(row().gap_2().child(div().flex_1().child(self.project_query.clone())).child(action_button("run-search","Search",ButtonVariant::Primary,available(self.catalog.is_some()),cx.listener(|v,_,_,cx|v.project_search(cx)))));
-                let mut rows=col().gap_1();
-                for (i,h) in self.hits.iter().enumerate(){let hit=h.clone();rows=rows.child(bd_gui::list_row(("hit",i),false).child(div().w(px(260.)).overflow_hidden().child(format!("{}:{}",h.path.display(),h.line))).child(div().flex_1().overflow_hidden().whitespace_nowrap().child(h.text.clone())).on_click(cx.listener(move|v,_,w,cx|v.open_hit(hit.clone(),w,cx))))}
-                root=root.child(div().id("project-results").max_h(px(190.)).overflow_y_scroll().child(rows))
+        let close = |cx: &mut Context<Self>| {
+            icon_button("close-search", Icon::Close, "Close search · Esc", false).on_click(
+                cx.listener(|v, _, w, cx| {
+                    v.mode = SearchMode::Quick;
+                    v.restore_editor_focus(w, cx);
+                    cx.notify()
+                }),
+            )
+        };
+        let mut root = col().gap_1().px_3().py_2().bg(color(Role::Panel));
+        match self.mode {
+            SearchMode::Quick => {}
+            SearchMode::Project => {
+                root = root.child(
+                    row()
+                        .gap_1()
+                        .child(div().flex_1().child(self.project_query.clone()))
+                        .child(action_button(
+                            "run-search",
+                            "Search",
+                            ButtonVariant::Primary,
+                            available(self.catalog.is_some()),
+                            cx.listener(|v, _, _, cx| v.project_search(cx)),
+                        ))
+                        .child(close(cx)),
+                );
+                let mut rows = col().gap_1();
+                for (i, h) in self.hits.iter().enumerate() {
+                    let hit = h.clone();
+                    rows = rows.child(
+                        bd_gui::list_row(("hit", i), false)
+                            .child(div().w(px(260.)).overflow_hidden().child(format!(
+                                "{}:{}",
+                                h.path.display(),
+                                h.line
+                            )))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .child(h.text.clone()),
+                            )
+                            .on_click(
+                                cx.listener(move |v, _, w, cx| v.open_hit(hit.clone(), w, cx)),
+                            ),
+                    );
+                }
+                if !self.hits.is_empty() {
+                    root = root.child(
+                        div()
+                            .id("project-results")
+                            .max_h(px(190.))
+                            .overflow_y_scroll()
+                            .child(rows),
+                    );
+                }
             }
-            SearchMode::Find|SearchMode::Replace=>{
-                root=root.child(row().gap_2().child(div().flex_1().child(self.find.clone()))
-                    .child(action_button("prev","Previous",ButtonVariant::Secondary,ActionAvailability::Ready,cx.listener(|v,_,w,cx|v.find_next(true,w,cx))))
-                    .child(action_button("next","Next",ButtonVariant::Primary,ActionAvailability::Ready,cx.listener(|v,_,w,cx|v.find_next(false,w,cx)))));
-                if self.mode==SearchMode::Replace{
-                    root=root.child(row().gap_2().child(div().flex_1().child(self.replacement.clone()))
-                    .child(action_button("replace-one","Replace match",ButtonVariant::Secondary,ActionAvailability::Ready,cx.listener(|v,_,w,cx|v.replace(false,w,cx))))
-                    .child(action_button("replace-all","Replace all in buffer",ButtonVariant::Secondary,ActionAvailability::Ready,cx.listener(|v,_,w,cx|v.replace(true,w,cx)))));
+            SearchMode::Find | SearchMode::Replace => {
+                root = root.child(
+                    row()
+                        .gap_1()
+                        .child(div().flex_1().child(self.find.clone()))
+                        .child(action_button(
+                            "prev",
+                            "Previous",
+                            ButtonVariant::Ghost,
+                            ActionAvailability::Ready,
+                            cx.listener(|v, _, w, cx| v.find_next(true, w, cx)),
+                        ))
+                        .child(action_button(
+                            "next",
+                            "Next",
+                            ButtonVariant::Ghost,
+                            ActionAvailability::Ready,
+                            cx.listener(|v, _, w, cx| v.find_next(false, w, cx)),
+                        ))
+                        .child(close(cx)),
+                );
+                if self.mode == SearchMode::Replace {
+                    root = root.child(
+                        row()
+                            .gap_1()
+                            .child(div().flex_1().child(self.replacement.clone()))
+                            .child(action_button(
+                                "replace-one",
+                                "Replace",
+                                ButtonVariant::Secondary,
+                                ActionAvailability::Ready,
+                                cx.listener(|v, _, w, cx| v.replace(false, w, cx)),
+                            ))
+                            .child(action_button(
+                                "replace-all",
+                                "Replace all",
+                                ButtonVariant::Secondary,
+                                ActionAvailability::Ready,
+                                cx.listener(|v, _, w, cx| v.replace(true, w, cx)),
+                            )),
+                    );
                 }
             }
         }
@@ -372,22 +615,35 @@ impl EditView {
                 .min_w(px(0.))
                 .items_center()
                 .justify_center()
-                .child(section_label("Vesper Edit"))
-                .child("Open a file, or use Project to browse a folder.");
+                .child(
+                    div()
+                        .text_color(color(Role::Muted))
+                        .text_size(bd_gui::TypeScale::base())
+                        .child("Open a file or create a new one"),
+                );
         };
         col()
             .flex_1()
             .min_w(px(0.))
             .min_h(px(0.))
-            .child(
-                div()
-                    .px_2()
-                    .py_1()
-                    .text_size(bd_gui::TypeScale::sm())
-                    .text_color(color(Role::Muted))
-                    .overflow_hidden()
-                    .child(tab.base.path().display().to_string()),
-            )
+            .when(self.split, |d| {
+                d.child(
+                    div()
+                        .px_2()
+                        .py_1()
+                        .text_size(bd_gui::TypeScale::sm())
+                        .text_color(color(Role::Muted))
+                        .overflow_hidden()
+                        .child(
+                            tab.base
+                                .path()
+                                .file_name()
+                                .unwrap_or_default()
+                                .to_string_lossy()
+                                .into_owned(),
+                        ),
+                )
+            })
             .child(
                 div()
                     .flex_1()
@@ -407,16 +663,25 @@ impl gpui::Render for EditView {
                 let snap = f.snapshot();
                 let (line, col) = snap.position(f.selection().head).unwrap_or((0, 0));
                 format!(
-                    "{} · Ln {}, Col {} · {} lines{}",
-                    f.mode_label(),
+                    "Ln {}, Col {}{}{}",
                     line + 1,
                     col + 1,
-                    snap.lines(),
+                    if f.mode_label() == "Code" {
+                        String::new()
+                    } else {
+                        format!(" · {}", f.mode_label())
+                    },
                     if t.dirty { " · Unsaved" } else { "" }
                 )
             })
             .unwrap_or_default();
         keyboard_group(div().relative())
+            .when(
+                matches!(w.window_decorations(), gpui::Decorations::Client { .. })
+                    && !w.is_maximized()
+                    && !w.is_fullscreen(),
+                |d| d.rounded_xl().overflow_hidden(),
+            )
             .size_full()
             .flex()
             .flex_col()
@@ -424,63 +689,31 @@ impl gpui::Render for EditView {
             .text_color(color(Role::Body))
             .on_key_down(cx.listener(Self::key))
             .child(self.chrome(w, cx))
-            .child(divider_h())
             .child(self.toolbar(w, cx))
-            .child(divider_h())
-            .child(
-                row()
-                    .gap_2()
-                    .px_2()
-                    .py_1()
-                    .child(div().flex_1().child(self.file_path.clone()))
-                    .child(action_button(
-                        "browse-files",
-                        "Browse",
-                        ButtonVariant::Secondary,
-                        available(!self.busy && !self.picking),
-                        cx.listener(|v, _, w, cx| v.browse(false, w, cx)),
-                    ))
-                    .child(action_button(
-                        "save-copy",
-                        "Save copy",
-                        ButtonVariant::Secondary,
-                        available(
-                            self.active.is_some()
-                                && !self.busy
-                                && !self.file_path.read(cx).text().trim().is_empty(),
+            .when(self.more_open, |d| {
+                d.child(gpui::deferred(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .top(px(79.))
+                        .bottom_0()
+                        .occlude()
+                        .on_mouse_down(
+                            gpui::MouseButton::Left,
+                            cx.listener(|v, _, w, cx| {
+                                v.more_open = false;
+                                v.restore_editor_focus(w, cx);
+                                cx.notify()
+                            }),
                         ),
-                        cx.listener(|v, _, w, cx| v.save_copy(w, cx)),
-                    ))
-                    .child(action_button(
-                        "open",
-                        "Open file",
-                        ButtonVariant::Secondary,
-                        ActionAvailability::Ready,
-                        cx.listener(|v, _, w, cx| {
-                            v.open_file(
-                                PathBuf::from(v.file_path.read(cx).text().trim()),
-                                false,
-                                w,
-                                cx,
-                            )
-                        }),
-                    ))
-                    .child(action_button(
-                        "new",
-                        "New file",
-                        ButtonVariant::Secondary,
-                        ActionAvailability::Ready,
-                        cx.listener(|v, _, w, cx| {
-                            v.open_file(
-                                PathBuf::from(v.file_path.read(cx).text().trim()),
-                                true,
-                                w,
-                                cx,
-                            )
-                        }),
-                    )),
-            )
-            .child(divider_h())
+                ))
+                .child(gpui::deferred(self.more(w, cx)).with_priority(1))
+            })
+            .when(self.file_action.is_some(), |d| d.child(self.file_sheet(cx)))
+            .when(self.discard_pending.is_some(), |d| {
+                d.child(self.discard_review(cx))
+            })
             .child(
                 div()
                     .flex()
@@ -496,9 +729,10 @@ impl gpui::Render for EditView {
                             .flex_1()
                             .min_w(px(0.))
                             .min_h(px(0.))
-                            .child(self.tabs(cx))
-                            .child(divider_h())
-                            .child(self.search_bar(cx))
+                            .when(!self.tabs.is_empty(), |d| d.child(self.tabs(cx)))
+                            .when(self.mode != SearchMode::Quick, |d| {
+                                d.child(self.search_bar(cx))
+                            })
                             .child(
                                 div()
                                     .flex()
@@ -512,26 +746,27 @@ impl gpui::Render for EditView {
                             ),
                     ),
             )
-            .child(divider_h())
-            .child(
-                row()
-                    .gap_2()
-                    .px_2()
-                    .py_1()
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_size(bd_gui::TypeScale::sm())
-                            .text_color(color(Role::Muted))
-                            .child(self.status.clone()),
-                    )
-                    .child(
-                        div()
-                            .text_size(bd_gui::TypeScale::sm())
-                            .text_color(color(Role::Accent))
-                            .child(details),
-                    ),
-            )
+            .when(!self.status.is_empty() || !details.is_empty(), |d| {
+                d.child(divider_h()).child(
+                    row()
+                        .gap_2()
+                        .px_2()
+                        .py_1()
+                        .child(
+                            div()
+                                .flex_1()
+                                .text_size(bd_gui::TypeScale::sm())
+                                .text_color(color(Role::Muted))
+                                .child(self.status.clone()),
+                        )
+                        .child(
+                            div()
+                                .text_size(bd_gui::TypeScale::sm())
+                                .text_color(color(Role::Muted))
+                                .child(details),
+                        ),
+                )
+            })
             .children(resize_grips(w))
     }
 }

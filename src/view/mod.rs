@@ -39,6 +39,13 @@ enum SearchMode {
     Find,
     Replace,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FileAction {
+    OpenPath,
+    New,
+    Copy(u64),
+}
+
 pub struct EditView {
     project_path: Entity<TextField>,
     file_path: Entity<TextField>,
@@ -50,6 +57,8 @@ pub struct EditView {
     tree: Vec<usize>,
     collapsed: BTreeSet<PathBuf>,
     project_visible: bool,
+    more_open: bool,
+    file_action: Option<FileAction>,
     tabs: Vec<Tab>,
     next_id: u64,
     active: Option<u64>,
@@ -75,7 +84,7 @@ impl EditView {
         };
         let project_path = field(cx, "Project folder", "Open a project folder…", 4096);
         let file_path = field(cx, "File path", "Open or create a file…", 4096);
-        let quick = field(cx, "Quick Open", "Ctrl+P · filter paths", 1024);
+        let quick = field(cx, "Quick Open", "Find files…", 1024);
         let project_query = field(cx, "Project Search", "Search project files…", 1024);
         let find = field(cx, "Find", "Find text…", 1024);
         let replacement = field(cx, "Replace", "Replacement…", 4096);
@@ -104,6 +113,8 @@ impl EditView {
             tree: vec![],
             collapsed: BTreeSet::new(),
             project_visible: false,
+            more_open: false,
+            file_action: None,
             tabs: vec![],
             next_id: 1,
             active: None,
@@ -114,7 +125,7 @@ impl EditView {
             hits: vec![],
             git_label: "No project".into(),
             git_status: BTreeMap::new(),
-            status: "Open a file or project folder. Nothing is saved automatically.".into(),
+            status: String::new(),
             busy: false,
             picking: false,
             search_generation: 0,
@@ -158,6 +169,8 @@ impl EditView {
         }
         self.target = Some(id);
         self.discard_pending = None;
+        self.more_open = false;
+        self.file_action = None;
         if let Some(t) = self.tab(id) {
             w.focus(&t.editor.read(cx).focus_handle(cx), cx);
         }
@@ -267,9 +280,9 @@ impl EditView {
                 });
                 self.focus_tab(id, w, cx);
                 self.status = if new {
-                    "New unsaved buffer. Save creates the file without overwrite.".into()
+                    "Save creates your new file.".into()
                 } else {
-                    "File opened read-only on disk; edit the buffer and Save explicitly.".into()
+                    String::new()
                 };
             }
         }
@@ -366,6 +379,8 @@ impl EditView {
         if self.busy || self.picking {
             return;
         }
+        self.more_open = false;
+        self.file_action = None;
         self.picking = true;
         let picker = cx.prompt_for_paths(gpui::PathPromptOptions {
             files: !folders,
@@ -400,11 +415,48 @@ impl EditView {
         .detach();
         cx.notify();
     }
-    fn save_copy(&mut self, w: &Window, cx: &mut Context<Self>) {
+    fn begin_file_action(&mut self, action: FileAction, w: &mut Window, cx: &mut Context<Self>) {
+        if self.busy || self.picking {
+            return;
+        }
+        self.target = self.focused(w, cx);
+        self.more_open = false;
+        self.file_action = Some(action);
+        self.file_path.update(cx, |f, cx| {
+            let _ = f.set_text(String::new(), cx);
+        });
+        w.focus(&self.file_path.read(cx).focus_handle(cx), cx);
+        cx.notify();
+    }
+    fn restore_editor_focus(&self, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(t) = self.focused(w, cx).and_then(|id| self.tab(id)) {
+            w.focus(&t.editor.read(cx).focus_handle(cx), cx);
+        } else {
+            w.blur(cx);
+        }
+    }
+    fn confirm_file_action(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.busy || self.file_path.read(cx).text().trim().is_empty() {
+            return;
+        }
+        let path = PathBuf::from(self.file_path.read(cx).text().trim());
+        match self.file_action {
+            Some(FileAction::OpenPath) => self.open_file(path, false, w, cx),
+            Some(FileAction::New) => self.open_file(path, true, w, cx),
+            Some(FileAction::Copy(id)) => self.save_copy(id, cx),
+            None => {}
+        }
+    }
+    fn cancel_file_action(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.file_action = None;
+        self.restore_editor_focus(w, cx);
+        cx.notify();
+    }
+    fn save_copy(&mut self, id: u64, cx: &mut Context<Self>) {
         if self.busy {
             return;
         }
-        let Some(tab) = self.focused(w, cx).and_then(|id| self.tab(id)) else {
+        let Some(tab) = self.tab(id) else {
             return;
         };
         let path = PathBuf::from(self.file_path.read(cx).text().trim());
@@ -425,6 +477,7 @@ impl EditView {
         let Some(text) = snapshot.read(0..snapshot.bytes()) else {
             return;
         };
+        self.file_action = None;
         self.busy = true;
         cx.spawn(async move |weak, cx| {
             let result = cx
@@ -469,9 +522,8 @@ impl EditView {
             return;
         }
         if self.tab(id).is_some_and(|t| t.is_dirty(cx)) {
-            self.status =
-                "Unsaved buffer. Save first or deliberately discard using Discard tab.".into();
-            cx.notify();
+            self.focus_tab(id, w, cx);
+            self.stage_discard(id, cx);
             return;
         }
         self.remove_tab(id, w, cx);
@@ -502,25 +554,35 @@ impl EditView {
             true
         }
     }
-    fn discard_tab(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    fn stage_discard(&mut self, id: u64, cx: &mut Context<Self>) {
         if self.busy {
             return;
         }
-        let Some(id) = self.focused(w, cx) else {
+        let Some(tab) = self.tab(id) else {
             return;
         };
-        let Some(tab) = self.tab(id) else { return };
-        let revision = tab.editor.read(cx).snapshot().revision();
-        let filename = tab.base.path().display().to_string();
-        if self.discard_pending == Some((id, revision)) {
-            self.discard_pending = None;
+        if !tab.is_dirty(cx) {
+            return;
+        }
+        self.discard_pending = Some((id, tab.editor.read(cx).snapshot().revision()));
+        self.more_open = false;
+        self.status.clear();
+        cx.notify();
+    }
+    fn confirm_discard(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        let Some((id, revision)) = self.discard_pending.take() else {
+            return;
+        };
+        if self
+            .tab(id)
+            .is_some_and(|t| t.editor.read(cx).snapshot().revision() == revision)
+        {
             self.remove_tab(id, w, cx);
         } else {
-            self.discard_pending = Some((id, revision));
-            self.status = format!(
-                "Discard {}? Confirm Discard again to close the unsaved buffer.",
-                filename
-            );
+            self.status = "Edits changed. Review the discard again.".into();
             cx.notify();
         }
     }
@@ -572,9 +634,7 @@ impl EditView {
                             v.git_label = label;
                             v.git_status = status
                         }
-                        v.status =
-                            "Saved explicitly. Any edits made after Save began remain dirty."
-                                .into();
+                        v.status = "Saved".into();
                     }
                     Err(e) => v.status = format!("Save refused: {e}"),
                 }
@@ -610,7 +670,7 @@ impl EditView {
             if let Some(tab) = self.focused(w, cx).and_then(|id| self.tab(id)) {
                 w.focus(&tab.editor.read(cx).focus_handle(cx), cx);
             } else {
-                w.focus(&self.file_path.read(cx).focus_handle(cx), cx);
+                w.blur(cx);
             }
         } else if self.active.is_none() {
             w.focus(&self.project_path.read(cx).focus_handle(cx), cx);
@@ -630,6 +690,13 @@ impl EditView {
         }
         if key.modifiers.control && !key.modifiers.alt {
             match (key.key.as_str(), key.modifiers.shift) {
+                ("o", false) => self.browse(false, w, cx),
+                ("n", false) => self.begin_file_action(FileAction::New, w, cx),
+                ("s", true) => {
+                    if let Some(id) = self.focused(w, cx) {
+                        self.begin_file_action(FileAction::Copy(id), w, cx)
+                    }
+                }
                 ("b", false) => self.toggle_project(w, cx),
                 ("p", false) => self.show(SearchMode::Quick, w, cx),
                 ("f", true) => self.show(SearchMode::Project, w, cx),
@@ -643,8 +710,28 @@ impl EditView {
                 }
                 _ => return,
             }
+        } else if key.key == "escape"
+            && (self.more_open
+                || self.file_action.is_some()
+                || self.mode != SearchMode::Quick
+                || self.discard_pending.is_some())
+        {
+            if self.more_open {
+                self.more_open = false;
+            } else if self.file_action.is_some() {
+                self.file_action = None;
+            } else if self.discard_pending.is_some() {
+                self.discard_pending = None;
+            } else {
+                self.mode = SearchMode::Quick;
+            }
+            self.restore_editor_focus(w, cx);
+            cx.notify();
         } else if key.key == "enter" {
-            if self.quick.read(cx).focus_handle(cx).is_focused(w) {
+            if self.file_action.is_some() && self.file_path.read(cx).focus_handle(cx).is_focused(w)
+            {
+                self.confirm_file_action(w, cx);
+            } else if self.quick.read(cx).focus_handle(cx).is_focused(w) {
                 if let Some(path) = self.catalog.as_ref().and_then(|c| {
                     self.tree
                         .iter()
@@ -683,6 +770,15 @@ impl EditView {
             is_held: false,
             prefer_character_input: false,
         };
+        assert!(!self.more_open && self.file_action.is_none() && self.mode == SearchMode::Quick);
+        self.key(&shortcut("ctrl-n"), w, cx);
+        assert_eq!(self.file_action, Some(FileAction::New));
+        self.key(&shortcut("escape"), w, cx);
+        assert!(self.file_action.is_none());
+        self.key(&shortcut("ctrl-f"), w, cx);
+        assert!(self.mode == SearchMode::Find);
+        self.key(&shortcut("escape"), w, cx);
+        assert!(self.mode == SearchMode::Quick);
         self.key(&shortcut("ctrl-b"), w, cx);
         assert!(self.project_visible);
         self.key(&shortcut("ctrl-b"), w, cx);
@@ -723,6 +819,28 @@ impl EditView {
             .is_some_and(|s| s.contains("edited"))
             && std::fs::read(&path).ok() == before;
         self.smoke_done = self.smoke_done && !self.can_close(cx);
+        // Closing a dirty tab now exposes a review, bound to the exact tab
+        // and revision rather than a permanent destructive toolbar button.
+        self.close_tab(id, w, cx);
+        assert_eq!(self.discard_pending.map(|p| p.0), Some(id));
+        let changed = editor.read(cx).snapshot();
+        assert!(
+            editor
+                .update(cx, |doc, cx| doc.replace_range(
+                    changed.revision(),
+                    0..0,
+                    " ",
+                    w,
+                    cx
+                ))
+                .is_ok()
+        );
+        self.confirm_discard(w, cx);
+        assert!(
+            self.tab(id).is_some(),
+            "a stale review must keep the edited tab"
+        );
+        assert_eq!(std::fs::read(&path).ok(), before);
         self.smoke_done
     }
 }

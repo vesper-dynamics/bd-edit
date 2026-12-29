@@ -54,7 +54,12 @@ fn main() {
             cx.quit();
             return;
         };
-        let opening = cx.open_window(spec.options(cx, None), move |w, cx| {
+        let mut options = spec.options(cx, None);
+        #[cfg(target_os = "linux")]
+        {
+            options.window_background = gpui::WindowBackgroundAppearance::Transparent;
+        }
+        let opening = cx.open_window(options, move |w, cx| {
             w.set_window_title("Vesper • Edit");
             let entity = cx.new(|cx| view::EditView::new(paths, split, w, cx));
             let weak = entity.downgrade();

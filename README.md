@@ -12,7 +12,7 @@ Part of [Baby Dragon](https://github.com/vesper-dynamics/baby-dragon) for Vesper
 Linux. **Development preview** — usable for local text and source editing;
 not a full IDE, parser or LSP client.
 
-![Vesper Edit showing Rust source with syntax colors and a Markdown file in two editor panes](assets/screenshots/main.png)
+![Vesper Edit with a quiet toolbar and a single Rust document](assets/screenshots/main.png)
 
 *Real native editor captured in an isolated nested Wayland session using a synthetic sample project.*
 
@@ -32,16 +32,17 @@ cargo build --locked
 
 ## Features
 
+- Quiet default toolbar: Open, New, contextual Save, project and find icons. **More** opens an anchored menu without moving the document. Path entry, editing modes, split and project search appear only when requested.
 - Document-first layout. The project explorer starts collapsed even when a
-  project is supplied; toggle it with **Project** or Ctrl+B. Ctrl+P reveals
+  project is supplied; toggle it with the project icon or Ctrl+B. Ctrl+P reveals
   Quick Open. Explicit project selection, virtual collapsible tree, tabs
   with dirty indicators, and two independent editor panes.
 - Native document input, undo/redo, line numbers, monospaced source and
   lightweight line-based lexical highlight roles across the shared palettes.
   Switch explicitly between Code, Vim-style and Helix-style shared bindings.
 - Ctrl+P (Quick Open), Ctrl+Shift+F (bounded project search), Ctrl+F (literal
-  find), Ctrl+H (replace single/all in the buffer), Ctrl+S (Save), Ctrl+W
-  (close a clean tab). Search results jump to the corresponding document.
+  find), Ctrl+H (replace single/all in the buffer), Ctrl+S (Save), Ctrl+Shift+S (save a copy), Ctrl+O (open), Ctrl+N (new), Ctrl+W
+  (close tab; unsaved changes require review). Esc dismisses contextual controls. Search results jump to the corresponding document.
 - Read-only Git status and line markers: worktree changes use current disk
   coordinates; staged markers are shown when there are no unstaged edits.
   A dirty buffer hides disk-based gutter markers.
