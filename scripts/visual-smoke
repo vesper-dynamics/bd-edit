@@ -109,7 +109,7 @@ def click(x,y):key("click",g["x"]+x+offset[0],g["y"]+y+offset[1])
 def shot(name):
     time.sleep(.4)
     subprocess.run([os.environ["CAPTURE"],str(pathlib.Path(os.environ["LOGS"])/(name+".png"))],env=dict(nested,BD_APPEARANCE_CAPTURE="private"),check=True,timeout=6)
-click(g["width"]-142,21)
+click(g["width"]-129,21)
 shot("more")
 click(700,500)
 shot("dismissed")

@@ -145,20 +145,14 @@ impl EditView {
                     .on_click(cx.listener(|v, _, w, cx| v.show(SearchMode::Find, w, cx))),
                 )
             })
-            .child(action_button(
-                "more",
-                "More",
-                if self.more_open {
-                    ButtonVariant::Primary
-                } else {
-                    ButtonVariant::Ghost
-                },
-                ActionAvailability::Ready,
-                cx.listener(|v, _, _, cx| {
-                    v.more_open = !v.more_open;
-                    cx.notify()
-                }),
-            ))
+            .child(
+                icon_button("more", Icon::Menu, "More actions", self.more_open).on_click(
+                    cx.listener(|v, _, _, cx| {
+                        v.more_open = !v.more_open;
+                        cx.notify()
+                    }),
+                ),
+            )
     }
     fn more(&self, w: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let current = self.focused(w, cx);

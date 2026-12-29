@@ -42,3 +42,6 @@ window controls. The document no longer loses separate toolbar/tab rows.
 The More menu is aligned below its command, not the close button. The
 actual isolated empty/single/split captures and independent More open/
 dismiss test passed. Existing guarded close, save and input checks passed.
+
+The secondary-action menu now uses the shared three-line Menu icon,
+with a More actions tooltip and accessible label. Native render checks passed.
