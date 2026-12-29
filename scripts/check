@@ -1,0 +1,27 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+cargo fmt --all --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+cargo build --locked
+RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps
+target=${CARGO_TARGET_DIR:-target}
+tmp=$(mktemp -d /tmp/bd-edit-check.XXXXXX)
+trap 'rm -rf -- "$tmp"' EXIT
+mkdir -m700 "$tmp/home" "$tmp/run" "$tmp/config" "$tmp/cache" "$tmp/data" "$tmp/project"
+printf 'fn fixture() {\n    println!("hi");\n}\n' > "$tmp/project/main.rs"
+printf 'a second fixture\n' > "$tmp/project/other.txt"
+cp "$tmp/project/main.rs" "$tmp/original"
+env -i PATH=/usr/bin:/bin HOME="$tmp/home" XDG_RUNTIME_DIR="$tmp/run" XDG_CONFIG_HOME="$tmp/config" XDG_CACHE_HOME="$tmp/cache" XDG_DATA_HOME="$tmp/data" DBUS_SYSTEM_BUS_ADDRESS="unix:path=$tmp/no-system-bus" LIBGL_ALWAYS_SOFTWARE=1 timeout 20s "$target/debug/bd-edit" --headless-check "$tmp/project" "$tmp/project/other.txt" "$tmp/project/main.rs"
+cmp "$tmp/project/main.rs" "$tmp/original"
+./scripts/install-desktop "$tmp/staged" debug
+if command -v desktop-file-validate >/dev/null;then desktop-file-validate assets/org.babydragon.edit.desktop;fi
+
+if command -v gio >/dev/null && command -v update-desktop-database >/dev/null;then
+ update-desktop-database "$tmp/staged/share/applications"
+ for mime in text/plain text/rust;do
+  env -i PATH="$tmp/staged/bin:/usr/bin:/bin" HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config" XDG_CACHE_HOME="$tmp/cache" XDG_DATA_HOME="$tmp/data" XDG_DATA_DIRS="$tmp/staged/share" XDG_CURRENT_DESKTOP=BabyDragon gio mime "$mime" | grep -F 'Default application' | grep -F 'org.babydragon.edit.desktop'
+ done
+ test ! -e "$tmp/config/mimeapps.list"
+fi

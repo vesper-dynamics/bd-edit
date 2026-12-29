@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Vesper Edit
+Comment=Native text and source editor
+TryExec=bd-edit
+Exec=bd-edit -- %F
+Icon=org.babydragon.edit
+Terminal=false
+Categories=Utility;TextEditor;
+MimeType=text/plain;text/markdown;text/x-csrc;text/x-chdr;text/x-c++src;text/x-c++hdr;text/x-python;text/x-shellscript;application/x-shellscript;text/rust;text/x-rust;text/javascript;text/css;application/json;application/yaml;application/x-yaml;application/toml;text/x-makefile;text/x-cmake;text/x-log;text/x-ini;
+StartupNotify=true

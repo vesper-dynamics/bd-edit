@@ -1,0 +1,14 @@
+#!/bin/sh
+# Stage only an explicit prefix. Do not set the user's default handler.
+set -eu
+root=$(cd "$(dirname "$0")/.." && pwd)
+[ "$#" -ge 1 ] && [ "$#" -le 2 ] || { echo "Usage: install-desktop ABSOLUTE_PREFIX [debug|release]" >&2;exit 2; }
+prefix=$1;profile=${2:-release}
+case "$prefix" in /*) ;; *) exit 2;; esac
+case "$profile" in debug|release) ;; *) exit 2;; esac
+target=${CARGO_TARGET_DIR:-$root/target}
+case "$target" in /*) ;; *) target="$root/$target";; esac
+install -D -m755 "$target/$profile/bd-edit" "$prefix/bin/bd-edit"
+install -D -m644 "$root/assets/org.babydragon.edit.desktop" "$prefix/share/applications/org.babydragon.edit.desktop"
+install -D -m644 "$root/assets/icons/hicolor/scalable/apps/org.babydragon.edit.svg" "$prefix/share/icons/hicolor/scalable/apps/org.babydragon.edit.svg"
+install -D -m644 "$root/assets/babydragon-mimeapps.list" "$prefix/share/applications/babydragon-mimeapps.list"

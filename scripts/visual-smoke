@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Real editor inside private nested Wayland, no host display or system bus.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+target=$(realpath -m "${CARGO_TARGET_DIR:-$root/target}")
+if [[ "${1:-}" != --isolated ]];then
+  (cd "$root" && cargo build --locked)
+  comp=$(realpath "${BD_COMPOSITOR_BIN:-$root/../bd-compositor/target/debug/bd-compositor}")
+  viewer=$(realpath "${BD_VIEWER_BIN:-$root/../bd-viewer/target/debug/bd-viewer}")
+  test -x "$comp" && test -x "$viewer"
+  mkdir -p "$root/target"
+  logs=$(mktemp -d "$root/target/visual-edit.XXXXXX")
+  echo "Private render: $logs"
+  exec unshare --user --map-root-user --mount --net --pid --fork --kill-child --mount-proc --propagation private bash -c '
+    set -eu
+    ulimit -c 0
+    mount -t tmpfs -o mode=1777,size=256M tmpfs /tmp
+    mkdir -m1777 /tmp/.X11-unix
+    exec "$1/scripts/visual-smoke" --isolated "$2" "$3" "$4" "$5"
+  ' bash "$root" "$target" "$comp" "$viewer" "$logs"
+fi
+test "$$" = 1 && test "$(id -u)" = 0 && test "$(stat -f -c %T /tmp)" = tmpfs
+target=$2; comp=$3; viewer=$4; logs=$5
+tmp=$(mktemp -d /tmp/bd-edit-smoke.XXXXXX)
+mkdir -m700 "$tmp"/{home,run,config,cache,data,project}
+mkdir "$tmp/project/src"
+cat >"$tmp/project/src/main.rs" <<'RUST'
+// Vesper Linux • sample project
+use std::path::Path;
+
+fn main() {
+    let title = "Baby Dragon";
+    let count = 42;
+    if count > 0 {
+        println!("{title}");
+    }
+}
+
+// This is a synthetic source file.
+// Save only the buffer you explicitly select.
+RUST
+printf '# Sample README\nVesper fixture.\n' > "$tmp/project/README.md"
+cp "$tmp/project/src/main.rs" "$tmp/original"
+cat >"$tmp/inner.sh" <<'INNER'
+set -euo pipefail
+kwin_wayland --virtual --no-lockscreen --no-global-shortcuts --no-kactivities --socket bd-host --width 1440 --height 900 >"$LOGS/host.log" 2>&1 & host=$!
+for _ in $(seq 1 100);do [[ -S "$XDG_RUNTIME_DIR/bd-host" ]]&&break;kill -0 "$host";sleep .1;done
+test -S "$XDG_RUNTIME_DIR/bd-host"
+WAYLAND_DISPLAY=bd-host "$COMP" --nested --screencopy on --shell-program /usr/bin/sleep --shell-arg 30 >"$LOGS/comp.log" 2>&1 & comp=$!
+for _ in $(seq 1 100);do [[ -S "$XDG_RUNTIME_DIR/bd-dragon-1" ]]&&break;kill -0 "$comp";sleep .1;done
+test -S "$XDG_RUNTIME_DIR/bd-dragon-1"
+WAYLAND_DISPLAY=bd-dragon-1 "$APP" --split "$TMPROOT/project" "$TMPROOT/project/README.md" "$TMPROOT/project/src/main.rs" >"$LOGS/app.log" 2>&1 & app=$!
+python3 - "$comp" <<'PY'
+import json,sys,socket,time
+for _ in range(100):
+    for pid in open(f'/proc/{sys.argv[1]}/task/{sys.argv[1]}/children').read().split():
+        try:
+            env=dict(x.split(b'=',1) for x in open(f'/proc/{pid}/environ','rb').read().split(b'\0') if b'=' in x)
+            path,token=env.get(b'BD_CONTROL_SOCKET'),env.get(b'BD_CONTROL_TOKEN')
+            if not path or not token:continue
+            with socket.socket(socket.AF_UNIX) as s:
+                s.settimeout(.5);s.connect(path);s.sendall(json.dumps({'version':1,'token':token.decode(),'action':{'kind':'snapshot'}}).encode()+b'\n')
+                state=json.loads(s.makefile('rb').readline())
+            if state.get('ok') and len(state.get('windows',[]))==1:
+                print('PASS actual native editor mapped on private Wayland');sys.exit(0)
+        except (OSError,ValueError,KeyError):pass
+    time.sleep(.1)
+raise SystemExit('Editor did not map')
+PY
+sleep .5
+WAYLAND_DISPLAY=bd-dragon-1 "$VIEWER" --capture "$LOGS/editor.png" >"$LOGS/viewer.log" 2>&1 & viewer=$!
+for _ in $(seq 1 100);do [[ -s "$LOGS/editor.png" ]]&&break;kill -0 "$viewer";sleep .1;done
+test -s "$LOGS/editor.png"
+kill -0 "$app"
+cmp "$TMPROOT/project/src/main.rs" "$TMPROOT/original"
+echo "PASS real private editor captured; fixture file unchanged"
+INNER
+env -i PATH=/usr/bin:/bin USER=fixture HOME="$tmp/home" XDG_RUNTIME_DIR="$tmp/run" XDG_CONFIG_HOME="$tmp/config" XDG_CACHE_HOME="$tmp/cache" XDG_DATA_HOME="$tmp/data" DBUS_SYSTEM_BUS_ADDRESS="unix:path=$tmp/no-system-bus" LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=offscreen TMPROOT="$tmp" APP="$target/debug/bd-edit" COMP="$comp" VIEWER="$viewer" LOGS="$logs" timeout -k 2s 40s "$root/../baby-dragon/scripts/private-bus" bash "$tmp/inner.sh"

@@ -1,0 +1,25 @@
+[package]
+name = "bd-edit"
+version = "0.5.0-dev"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "Native Vesper text and source editor powered by Baby Dragon"
+repository = "https://github.com/vesper-dynamics/bd-edit"
+
+[dependencies]
+bd-editor = { version = "=0.5.0-dev", path = "../bd-editor" }
+bd-search = { version = "=0.5.0-dev", path = "../bd-search" }
+bd-gui = { version = "=0.5.0-dev", path = "../bd-gui", features = ["document"] }
+bd-git = { version = "=0.5.0-dev", path = "../bd-git" }
+gpui = "=0.3.0"
+gpui_platform = { version = "=0.3.0", features = ["x11", "wayland", "font-kit"] }
+tempfile = "3"
+rustix = { version = "=1.1.7", features = ["fs", "process"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+
+[profile.dev]
+debug = 0

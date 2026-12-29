@@ -1,0 +1,22 @@
+[Default Applications]
+text/plain=org.babydragon.edit.desktop;
+text/markdown=org.babydragon.edit.desktop;
+text/x-csrc=org.babydragon.edit.desktop;
+text/x-chdr=org.babydragon.edit.desktop;
+text/x-c++src=org.babydragon.edit.desktop;
+text/x-c++hdr=org.babydragon.edit.desktop;
+text/x-python=org.babydragon.edit.desktop;
+text/x-shellscript=org.babydragon.edit.desktop;
+application/x-shellscript=org.babydragon.edit.desktop;
+text/rust=org.babydragon.edit.desktop;
+text/x-rust=org.babydragon.edit.desktop;
+text/javascript=org.babydragon.edit.desktop;
+text/css=org.babydragon.edit.desktop;
+application/json=org.babydragon.edit.desktop;
+application/yaml=org.babydragon.edit.desktop;
+application/x-yaml=org.babydragon.edit.desktop;
+application/toml=org.babydragon.edit.desktop;
+text/x-makefile=org.babydragon.edit.desktop;
+text/x-cmake=org.babydragon.edit.desktop;
+text/x-log=org.babydragon.edit.desktop;
+text/x-ini=org.babydragon.edit.desktop;
