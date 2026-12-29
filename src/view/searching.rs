@@ -6,7 +6,16 @@ impl EditView {
     pub(super) fn show(&mut self, mode: SearchMode, w: &mut Window, cx: &mut Context<Self>) {
         self.target = self.focused(w, cx);
         self.mode = mode;
+        // Show the project explorer only when requested, including Quick Open.
+        if mode == SearchMode::Quick || (mode == SearchMode::Project && self.catalog.is_none()) {
+            self.project_visible = true;
+        }
         let field = match mode {
+            SearchMode::Quick if self.catalog.is_none() => &self.project_path,
+            SearchMode::Project if self.catalog.is_none() => {
+                self.status = "Open a project folder first.".into();
+                &self.project_path
+            }
             SearchMode::Quick => &self.quick,
             SearchMode::Project => &self.project_query,
             SearchMode::Find | SearchMode::Replace => &self.find,

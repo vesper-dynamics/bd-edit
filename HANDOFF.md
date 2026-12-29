@@ -1,5 +1,10 @@
 # Development checkpoint
 
+Document-first follow-up: project explorer starts hidden, including on a
+project launch. Project/Ctrl+B toggles it, and Ctrl+P reveals Quick Open.
+Closing the pane restores editing focus without changing document state.
+Headless shortcut and native visual checks cover the default layout.
+
 The initial standalone editor uses shared GPUI DocumentField, bounded project
 tree and search, multi-tab/split UI, exact source selection and replacement,
 shared Code/Vim/Helix keymaps and theme-role code painting. The private

@@ -98,6 +98,21 @@ impl EditView {
                 cx.listener(|v, _, _, cx| v.toggle_split(cx)),
             ))
             .child(action_button(
+                "toggle-project",
+                if self.project_visible {
+                    "Hide project"
+                } else {
+                    "Project"
+                },
+                if self.project_visible {
+                    ButtonVariant::Primary
+                } else {
+                    ButtonVariant::Secondary
+                },
+                ActionAvailability::Ready,
+                cx.listener(|v, _, w, cx| v.toggle_project(w, cx)),
+            ))
+            .child(action_button(
                 "quick",
                 "Quick Open",
                 ButtonVariant::Ghost,
@@ -330,7 +345,7 @@ impl EditView {
     fn search_bar(&self, cx: &mut Context<Self>) -> Div {
         let mut root = col().gap_2().p_2().bg(color(Role::Panel));
         match self.mode{
-            SearchMode::Quick=>{root=root.child(div().text_size(bd_gui::TypeScale::sm()).text_color(color(Role::Muted)).child("Ctrl+P Quick Open · Ctrl+Shift+F Project Search · Ctrl+F Find · Ctrl+S Save"))}
+            SearchMode::Quick=>{root=root.child(div().text_size(bd_gui::TypeScale::sm()).text_color(color(Role::Muted)).child("Ctrl+B Project · Ctrl+P Quick Open · Ctrl+Shift+F Project Search · Ctrl+F Find · Ctrl+S Save"))}
             SearchMode::Project=>{
                 root=root.child(row().gap_2().child(div().flex_1().child(self.project_query.clone())).child(action_button("run-search","Search",ButtonVariant::Primary,available(self.catalog.is_some()),cx.listener(|v,_,_,cx|v.project_search(cx)))));
                 let mut rows=col().gap_1();
@@ -358,7 +373,7 @@ impl EditView {
                 .items_center()
                 .justify_center()
                 .child(section_label("Vesper Edit"))
-                .child("Open a file or begin with a project folder.");
+                .child("Open a file, or use Project to browse a folder.");
         };
         col()
             .flex_1()
@@ -472,8 +487,9 @@ impl gpui::Render for EditView {
                     .items_stretch()
                     .flex_1()
                     .min_h(px(0.))
-                    .child(self.sidebar(cx))
-                    .child(divider_v())
+                    .when(self.project_visible, |d| {
+                        d.child(self.sidebar(cx)).child(divider_v())
+                    })
                     .child(
                         col()
                             .h_full()

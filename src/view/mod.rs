@@ -49,6 +49,7 @@ pub struct EditView {
     catalog: Option<Catalog>,
     tree: Vec<usize>,
     collapsed: BTreeSet<PathBuf>,
+    project_visible: bool,
     tabs: Vec<Tab>,
     next_id: u64,
     active: Option<u64>,
@@ -102,6 +103,7 @@ impl EditView {
             catalog: None,
             tree: vec![],
             collapsed: BTreeSet::new(),
+            project_visible: false,
             tabs: vec![],
             next_id: 1,
             active: None,
@@ -600,6 +602,21 @@ impl EditView {
         }
         cx.notify();
     }
+    fn toggle_project(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.project_visible = !self.project_visible;
+        // Don't lose document focus or selection when the explorer disappears.
+        // A search field removed from the view must not retain keyboard focus.
+        if !self.project_visible {
+            if let Some(tab) = self.focused(w, cx).and_then(|id| self.tab(id)) {
+                w.focus(&tab.editor.read(cx).focus_handle(cx), cx);
+            } else {
+                w.focus(&self.file_path.read(cx).focus_handle(cx), cx);
+            }
+        } else if self.active.is_none() {
+            w.focus(&self.project_path.read(cx).focus_handle(cx), cx);
+        }
+        cx.notify();
+    }
     fn change_map(&mut self, map: Keymap, w: &mut Window, cx: &mut Context<Self>) {
         if let Some(t) = self.focused(w, cx).and_then(|id| self.tab(id)) {
             t.editor.update(cx, |doc, cx| doc.set_keymap(map, w, cx));
@@ -613,6 +630,7 @@ impl EditView {
         }
         if key.modifiers.control && !key.modifiers.alt {
             match (key.key.as_str(), key.modifiers.shift) {
+                ("b", false) => self.toggle_project(w, cx),
                 ("p", false) => self.show(SearchMode::Quick, w, cx),
                 ("f", true) => self.show(SearchMode::Project, w, cx),
                 ("f", false) => self.show(SearchMode::Find, w, cx),
@@ -655,6 +673,24 @@ impl EditView {
         if self.busy || self.catalog.is_none() || self.tabs.len() < 2 || self.tree.is_empty() {
             return false;
         }
+        // A project passed on the command line must not open the explorer.
+        assert!(
+            !self.project_visible,
+            "project explorer must start collapsed"
+        );
+        let shortcut = |key| KeyDownEvent {
+            keystroke: gpui::Keystroke::parse(key).expect("valid fixture shortcut"),
+            is_held: false,
+            prefer_character_input: false,
+        };
+        self.key(&shortcut("ctrl-b"), w, cx);
+        assert!(self.project_visible);
+        self.key(&shortcut("ctrl-b"), w, cx);
+        assert!(!self.project_visible);
+        self.key(&shortcut("ctrl-p"), w, cx);
+        assert!(self.project_visible, "Quick Open must reveal its field");
+        self.key(&shortcut("ctrl-b"), w, cx);
+        assert!(!self.project_visible);
         if !self.split {
             self.toggle_split(cx);
         }

@@ -15,7 +15,9 @@ cargo build --locked
 ./target/debug/bd-edit --split /absolute/file1 /absolute/file2
 ```
 
-- Explicit project selection, virtual collapsible file tree, quick open, tabs
+- Document-first layout. The project explorer starts collapsed even when a
+  project is supplied; toggle it with **Project** or Ctrl+B. Ctrl+P reveals
+  Quick Open. Explicit project selection, virtual collapsible tree, tabs
   with dirty indicators, and two independent editor panes.
 - Native document input, undo/redo, line numbers, monospaced source and
   lightweight line-based lexical highlight roles across the shared palettes.
