@@ -5,7 +5,7 @@ use gpui::{Context, Entity, Focusable, Window};
 impl EditView {
     pub(super) fn show(&mut self, mode: SearchMode, w: &mut Window, cx: &mut Context<Self>) {
         self.target = self.focused(w, cx);
-        self.more_open = false;
+        self.header_menu.dismiss();
         self.file_action = None;
         self.mode = mode;
         // Show the project explorer only when requested, including Quick Open.

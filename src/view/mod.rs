@@ -57,7 +57,7 @@ pub struct EditView {
     tree: Vec<usize>,
     collapsed: BTreeSet<PathBuf>,
     project_visible: bool,
-    more_open: bool,
+    header_menu: bd_gui::HeaderMenuState,
     file_action: Option<FileAction>,
     tabs: Vec<Tab>,
     next_id: u64,
@@ -113,7 +113,7 @@ impl EditView {
             tree: vec![],
             collapsed: BTreeSet::new(),
             project_visible: false,
-            more_open: false,
+            header_menu: bd_gui::HeaderMenuState::default(),
             file_action: None,
             tabs: vec![],
             next_id: 1,
@@ -169,7 +169,7 @@ impl EditView {
         }
         self.target = Some(id);
         self.discard_pending = None;
-        self.more_open = false;
+        self.header_menu.dismiss();
         self.file_action = None;
         if let Some(t) = self.tab(id) {
             w.focus(&t.editor.read(cx).focus_handle(cx), cx);
@@ -379,7 +379,7 @@ impl EditView {
         if self.busy || self.picking {
             return;
         }
-        self.more_open = false;
+        self.header_menu.dismiss();
         self.file_action = None;
         self.picking = true;
         let picker = cx.prompt_for_paths(gpui::PathPromptOptions {
@@ -420,7 +420,7 @@ impl EditView {
             return;
         }
         self.target = self.focused(w, cx);
-        self.more_open = false;
+        self.header_menu.dismiss();
         self.file_action = Some(action);
         self.file_path.update(cx, |f, cx| {
             let _ = f.set_text(String::new(), cx);
@@ -565,7 +565,7 @@ impl EditView {
             return;
         }
         self.discard_pending = Some((id, tab.editor.read(cx).snapshot().revision()));
-        self.more_open = false;
+        self.header_menu.dismiss();
         self.status.clear();
         cx.notify();
     }
@@ -711,13 +711,13 @@ impl EditView {
                 _ => return,
             }
         } else if key.key == "escape"
-            && (self.more_open
+            && (self.header_menu.is_expanded()
                 || self.file_action.is_some()
                 || self.mode != SearchMode::Quick
                 || self.discard_pending.is_some())
         {
-            if self.more_open {
-                self.more_open = false;
+            if self.header_menu.is_expanded() {
+                self.header_menu.dismiss();
             } else if self.file_action.is_some() {
                 self.file_action = None;
             } else if self.discard_pending.is_some() {
@@ -770,7 +770,11 @@ impl EditView {
             is_held: false,
             prefer_character_input: false,
         };
-        assert!(!self.more_open && self.file_action.is_none() && self.mode == SearchMode::Quick);
+        assert!(
+            !self.header_menu.is_expanded()
+                && self.file_action.is_none()
+                && self.mode == SearchMode::Quick
+        );
         self.key(&shortcut("ctrl-n"), w, cx);
         assert_eq!(self.file_action, Some(FileAction::New));
         self.key(&shortcut("escape"), w, cx);
