@@ -12,7 +12,7 @@ Part of [Baby Dragon](https://github.com/vesper-dynamics/baby-dragon) for Vesper
 Linux. **Development preview** — usable for local text and source editing;
 not a full IDE, parser or LSP client.
 
-![Vesper Edit with a quiet toolbar and a single Rust document](assets/screenshots/main.png)
+![Vesper Edit with a left hamburger and split Rust and Markdown documents](assets/screenshots/main.png)
 
 *Real native editor captured in an isolated nested Wayland session using a synthetic sample project.*
 
