@@ -109,7 +109,9 @@ def click(x,y):key("click",g["x"]+x+offset[0],g["y"]+y+offset[1])
 def shot(name):
     time.sleep(.4)
     subprocess.run([os.environ["CAPTURE"],str(pathlib.Path(os.environ["LOGS"])/(name+".png"))],env=dict(nested,BD_APPEARANCE_CAPTURE="private"),check=True,timeout=6)
-click(g["width"]-129,21)
+# The hamburger reveals File/Edit/View inline; File opens the dropdown.
+click(24,21)
+click(100,21)
 shot("more")
 click(700,500)
 shot("dismissed")
@@ -118,7 +120,7 @@ try:
 except ImportError:
     print("Optional menu pixel assertion skipped")
 else:
-    crop=(g["x"]+g["width"]-370,g["y"]+48,g["x"]+g["width"]-112,g["y"]+300)
+    crop=(g["x"]+80,g["y"]+48,g["x"]+310,g["y"]+300)
     def pixels(name):return Image.open(pathlib.Path(os.environ["LOGS"])/(name+".png")).convert("RGB").crop(crop)
     assert ImageChops.difference(pixels("editor"),pixels("more")).getbbox(),"More menu did not open"
     assert not ImageChops.difference(pixels("editor"),pixels("dismissed")).getbbox(),"More menu did not dismiss"
@@ -129,4 +131,4 @@ kill -0 "$app"
 cmp "$TMPROOT/project/src/main.rs" "$TMPROOT/original"
 echo "PASS real private editor captured; fixture file unchanged"
 INNER
-env -i PATH=/usr/bin:/bin USER=fixture HOME="$tmp/home" XDG_RUNTIME_DIR="$tmp/run" XDG_CONFIG_HOME="$tmp/config" XDG_CACHE_HOME="$tmp/cache" XDG_DATA_HOME="$tmp/data" DBUS_SYSTEM_BUS_ADDRESS="unix:path=$tmp/no-system-bus" LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=offscreen TMPROOT="$tmp" MODE="$mode" BD_LAYOUT_SMOKE=private INPUT="$target/debug/examples/overview-input" CAPTURE="$target/debug/examples/appearance-capture" APP="$target/debug/bd-edit" COMP="$comp" VIEWER="$viewer" LOGS="$logs" timeout -k 2s 40s "$root/../baby-dragon/scripts/private-bus" bash "$tmp/inner.sh"
+env -i PATH=/usr/bin:/bin USER=fixture HOME="$tmp/home" XDG_RUNTIME_DIR="$tmp/run" XDG_CONFIG_HOME="$tmp/config" XDG_CACHE_HOME="$tmp/cache" XDG_DATA_HOME="$tmp/data" DBUS_SYSTEM_BUS_ADDRESS="unix:path=$tmp/no-system-bus" LIBGL_ALWAYS_SOFTWARE=1 VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json QT_QPA_PLATFORM=offscreen TMPROOT="$tmp" MODE="$mode" BD_LAYOUT_SMOKE=private INPUT="$target/debug/examples/overview-input" CAPTURE="$target/debug/examples/appearance-capture" APP="$target/debug/bd-edit" COMP="$comp" VIEWER="$viewer" LOGS="$logs" timeout -k 2s 40s "$root/../baby-dragon/scripts/private-bus" bash "$tmp/inner.sh"

@@ -88,6 +88,7 @@ impl EditView {
                 )
                 .child(self.file_actions(w, cx))
             })
+            .child(self.view_actions(w, cx))
             .when(!self.tabs.is_empty(), |d| {
                 d.child(
                     div()
@@ -98,7 +99,6 @@ impl EditView {
                 )
             })
             .child(drag_spacer(client).min_w(px(64.)))
-            .child(self.view_actions(w, cx))
             .when(client, |d| {
                 d.child(bd_gui::header_window_buttons(
                     w,
