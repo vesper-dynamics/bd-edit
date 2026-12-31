@@ -1,37 +1,14 @@
-#!/usr/bin/env bash
-# Real editor inside private nested Wayland, no host display or system bus.
-set -euo pipefail
-root=$(cd "$(dirname "$0")/.." && pwd)
-target=$(realpath -m "${CARGO_TARGET_DIR:-$root/target}")
-if [[ "${1:-}" != --isolated ]];then
-  mode=${1:-split}
-  case "$mode" in empty|single|split) ;; *) echo "Expected empty, single or split"; exit 2;; esac
-  (cd "$root" && cargo build --locked)
-  if [[ "$mode" == single ]]; then
-    (cd "$root/../bd-desktop" && CARGO_TARGET_DIR="$target" cargo build --locked --example overview-input --example appearance-capture)
-  fi
-  comp=$(realpath "${BD_COMPOSITOR_BIN:-$root/../bd-compositor/target/debug/bd-compositor}")
-  viewer=$(realpath "${BD_VIEWER_BIN:-$root/../bd-viewer/target/debug/bd-viewer}")
-  test -x "$comp" && test -x "$viewer"
-  mkdir -p "$root/target"
-  logs=$(mktemp -d "$root/target/visual-edit.XXXXXX")
-  echo "Private render: $logs"
-  exec unshare --user --map-root-user --mount --net --pid --fork --kill-child --mount-proc --propagation private bash -c '
-    set -eu
-    ulimit -c 0
-    mount -t tmpfs -o mode=1777,size=256M tmpfs /tmp
-    mkdir -m1777 /tmp/.X11-unix
-    exec "$1/scripts/visual-smoke" --isolated "$2" "$3" "$4" "$5" "$6"
-  ' bash "$root" "$target" "$comp" "$viewer" "$logs" "$mode"
-fi
-test "$$" = 1 && test "$(id -u)" = 0 && test "$(stat -f -c %T /tmp)" = tmpfs
-target=$2; comp=$3; viewer=$4; logs=$5; mode=$6
-# The single-document test reuses the guarded private virtual-seat input helper.
-if [[ "$mode" == single ]]; then tmp=$(mktemp -d /tmp/bd-panel-layout-smoke.XXXXXX); else tmp=$(mktemp -d /tmp/bd-edit-smoke.XXXXXX); fi
-mkdir -m700 "$tmp"/{home,run,config,cache,data,project}
-mkdir "$tmp/project/src"
-cat >"$tmp/project/src/main.rs" <<'RUST'
-// Vesper Linux • sample project
+#!/usr/bin/env python3
+"""Open the editor empty, with one file or split, and leave the files unchanged."""
+from pathlib import Path
+import sys
+
+from PIL import ImageChops
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "bd-testkit"))
+from bd_testkit import run
+
+SOURCE = """// Vesper Linux • sample project
 use std::path::Path;
 
 fn main() {
@@ -44,91 +21,30 @@ fn main() {
 
 // This is a synthetic source file.
 // Save only the buffer you explicitly select.
-RUST
-printf '# Sample README\nVesper fixture.\n' > "$tmp/project/README.md"
-cp "$tmp/project/src/main.rs" "$tmp/original"
-cat >"$tmp/inner.sh" <<'INNER'
-set -euo pipefail
-kwin_wayland --virtual --no-lockscreen --no-global-shortcuts --no-kactivities --socket bd-host --width 1440 --height 900 >"$LOGS/host.log" 2>&1 & host=$!
-for _ in $(seq 1 100);do [[ -S "$XDG_RUNTIME_DIR/bd-host" ]]&&break;kill -0 "$host";sleep .1;done
-test -S "$XDG_RUNTIME_DIR/bd-host"
-WAYLAND_DISPLAY=bd-host "$COMP" --nested --screencopy on --shell-program /usr/bin/sleep --shell-arg 30 >"$LOGS/comp.log" 2>&1 & comp=$!
-for _ in $(seq 1 100);do [[ -S "$XDG_RUNTIME_DIR/bd-dragon-1" ]]&&break;kill -0 "$comp";sleep .1;done
-test -S "$XDG_RUNTIME_DIR/bd-dragon-1"
-case "$MODE" in
- empty) set -- ;;
- single) set -- "$TMPROOT/project/src/main.rs" ;;
- split) set -- --split "$TMPROOT/project" "$TMPROOT/project/README.md" "$TMPROOT/project/src/main.rs" ;;
-esac
-WAYLAND_DISPLAY=bd-dragon-1 "$APP" "$@" >"$LOGS/app.log" 2>&1 & app=$!
-python3 - "$comp" <<'PY'
-import json,sys,socket,time,os
-for _ in range(100):
-    for pid in open(f'/proc/{sys.argv[1]}/task/{sys.argv[1]}/children').read().split():
-        try:
-            env=dict(x.split(b'=',1) for x in open(f'/proc/{pid}/environ','rb').read().split(b'\0') if b'=' in x)
-            path,token=env.get(b'BD_CONTROL_SOCKET'),env.get(b'BD_CONTROL_TOKEN')
-            if not path or not token:continue
-            with socket.socket(socket.AF_UNIX) as s:
-                s.settimeout(.5);s.connect(path);s.sendall(json.dumps({'version':1,'token':token.decode(),'action':{'kind':'snapshot'}}).encode()+b'\n')
-                state=json.loads(s.makefile('rb').readline())
-            if state.get('ok') and len(state.get('windows',[]))==1:
-                import pathlib
-                pathlib.Path(os.environ['TMPROOT'],'state.json').write_text(json.dumps(state))
-                print('PASS actual native editor mapped on private Wayland');sys.exit(0)
-        except (OSError,ValueError,KeyError):pass
-    time.sleep(.1)
-raise SystemExit('Editor did not map')
-PY
-sleep .5
-if [[ "$MODE" == single ]]; then
- WAYLAND_DISPLAY=bd-dragon-1 BD_APPEARANCE_CAPTURE=private "$CAPTURE" "$LOGS/editor.png"
-else
- WAYLAND_DISPLAY=bd-dragon-1 "$VIEWER" --capture "$LOGS/editor.png" >"$LOGS/viewer.log" 2>&1 & viewer=$!
- for _ in $(seq 1 100);do [[ -s "$LOGS/editor.png" ]]&&break;kill -0 "$viewer";sleep .1;done
-fi
-test -s "$LOGS/editor.png"
-if [[ "$MODE" == single ]]; then
- python3 - <<'PYMENU'
-import json,os,pathlib,re,subprocess,time
-root=pathlib.Path(os.environ["TMPROOT"])
-assert root.name.startswith("bd-panel-layout-smoke.") and os.environ["BD_LAYOUT_SMOKE"]=="private"
-state=json.loads((root/"state.json").read_text())
-g=state["windows"][0]["geometry"]
-host=dict(os.environ,WAYLAND_DISPLAY="bd-host")
-nested=dict(os.environ,WAYLAND_DISPLAY="bd-dragon-1")
-def key(command,*args):
-    subprocess.run([os.environ["INPUT"],command,*map(str,args)],env=host,check=True,timeout=3)
-query=subprocess.Popen(["busctl","--address",os.environ["DBUS_SESSION_BUS_ADDRESS"],"call","org.kde.KWin","/KWin","org.kde.KWin","queryWindowInfo"],stdout=subprocess.PIPE)
-time.sleep(.3);key("click",720,450)
-info=query.communicate(timeout=3)[0].decode()
-assert '"caption" s "Baby Dragon nested compositor"' in info
-values={n:float(re.search(rf'"{n}" d (-?[0-9.]+)',info)[1]) for n in ("x","y","width","height")}
-offset=(values["x"],values["y"]+values["height"]-state["output_height"])
-def click(x,y):key("click",g["x"]+x+offset[0],g["y"]+y+offset[1])
-def shot(name):
-    time.sleep(.4)
-    subprocess.run([os.environ["CAPTURE"],str(pathlib.Path(os.environ["LOGS"])/(name+".png"))],env=dict(nested,BD_APPEARANCE_CAPTURE="private"),check=True,timeout=6)
-# The hamburger reveals File/Edit/View inline; File opens the dropdown.
-click(24,21)
-click(100,21)
-shot("more")
-click(700,500)
-shot("dismissed")
-try:
-    from PIL import Image,ImageChops
-except ImportError:
-    print("Optional menu pixel assertion skipped")
-else:
-    crop=(g["x"]+80,g["y"]+48,g["x"]+310,g["y"]+300)
-    def pixels(name):return Image.open(pathlib.Path(os.environ["LOGS"])/(name+".png")).convert("RGB").crop(crop)
-    assert ImageChops.difference(pixels("editor"),pixels("more")).getbbox(),"More menu did not open"
-    assert not ImageChops.difference(pixels("editor"),pixels("dismissed")).getbbox(),"More menu did not dismiss"
-    print("PASS anchored More overlay opens and dismisses without moving document")
-PYMENU
-fi
-kill -0 "$app"
-cmp "$TMPROOT/project/src/main.rs" "$TMPROOT/original"
-echo "PASS real private editor captured; fixture file unchanged"
-INNER
-env -i PATH=/usr/bin:/bin USER=fixture HOME="$tmp/home" XDG_RUNTIME_DIR="$tmp/run" XDG_CONFIG_HOME="$tmp/config" XDG_CACHE_HOME="$tmp/cache" XDG_DATA_HOME="$tmp/data" DBUS_SYSTEM_BUS_ADDRESS="unix:path=$tmp/no-system-bus" LIBGL_ALWAYS_SOFTWARE=1 VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json QT_QPA_PLATFORM=offscreen TMPROOT="$tmp" MODE="$mode" BD_LAYOUT_SMOKE=private INPUT="$target/debug/examples/overview-input" CAPTURE="$target/debug/examples/appearance-capture" APP="$target/debug/bd-edit" COMP="$comp" VIEWER="$viewer" LOGS="$logs" timeout -k 2s 40s "$root/../baby-dragon/scripts/private-bus" bash "$tmp/inner.sh"
+"""
+
+
+def test(kit):
+    project = kit.files / "project"
+    source = kit.write(project / "src/main.rs", SOURCE)
+    readme = kit.write(project / "README.md", "# Sample README\nVesper fixture.\n")
+    desktop = kit.desktop()
+    for name, args in (("empty", []), ("split", ["--split", project, readme, source]), ("single", [source])):
+        app = desktop.app("bd-edit", *args)
+        window, = desktop.windows(1)
+        window.click(700, 500)
+        area = lambda name: window.image(name, (80, 48, 310, 300))
+        before = area(name)
+        if name == "single":
+            # The menu button reveals File, Edit and View; File opens the list.
+            window.click(24, 21)
+            window.click(100, 21)
+            assert ImageChops.difference(before, area("menu")).getbbox(), "the File menu must open"
+            window.click(700, 500)
+            assert not ImageChops.difference(before, area("menu-closed")).getbbox(), "the menu must close"
+        app.terminate()
+        desktop.windows(0)
+    assert source.read_text() == SOURCE
+
+
+run(test, {"bd-edit": ["bd-edit"]})

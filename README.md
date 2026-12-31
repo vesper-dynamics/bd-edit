@@ -71,10 +71,8 @@ entry, mark and defaults. It does not change host MIME associations.
 ## Verify
 
 `./scripts/check` runs strict build, tests, documentation, actual headless
-document interaction and desktop staging. `./scripts/visual-smoke` maps the
-native editor in a fresh private nested Wayland session using built sibling
-compositor and viewer binaries (no physical display or host bus), and captures
-only its synthetic source file window.
+document interaction and desktop staging. `./scripts/visual-smoke` opens the
+editor empty, with one file and split, in a private session.
 
 [Architecture](docs/architecture.md) · [Handoff](HANDOFF.md) · [Roadmap](ROADMAP.md)
 
