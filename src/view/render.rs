@@ -146,17 +146,36 @@ impl EditView {
     }
     fn view_actions(&self, w: &Window, cx: &mut Context<Self>) -> Div {
         let current = self.focused(w, cx).and_then(|id| self.tab(id));
-        row().gap_1().flex_none().when(current.is_some(), |d| {
-            d.child(
-                icon_button(
-                    "find",
-                    Icon::Search,
-                    "Find · Ctrl+F",
-                    matches!(self.mode, SearchMode::Find | SearchMode::Replace),
-                )
-                .on_click(cx.listener(|v, _, w, cx| v.show(SearchMode::Find, w, cx))),
+        row()
+            .gap_1()
+            .flex_none()
+            .when(
+                current.is_some_and(|t| {
+                    bd_edit::markdown::is_markdown(&t.base.path().to_string_lossy())
+                }),
+                |d| {
+                    d.child(
+                        icon_button(
+                            "markdown-preview-toggle",
+                            Icon::Preview,
+                            "Markdown preview · Ctrl+Shift+M",
+                            current.is_some_and(|t| t.preview),
+                        )
+                        .on_click(cx.listener(|v, _, w, cx| v.toggle_preview(w, cx))),
+                    )
+                },
             )
-        })
+            .when(current.is_some(), |d| {
+                d.child(
+                    icon_button(
+                        "find",
+                        Icon::Search,
+                        "Find · Ctrl+F",
+                        matches!(self.mode, SearchMode::Find | SearchMode::Replace),
+                    )
+                    .on_click(cx.listener(|v, _, w, cx| v.show(SearchMode::Find, w, cx))),
+                )
+            })
     }
     fn header_menu_bar(&self, cx: &mut Context<Self>) -> Div {
         let active = self.header_menu.active_group;
@@ -707,7 +726,7 @@ impl EditView {
         }
         root
     }
-    fn pane(&self, id: Option<u64>) -> Div {
+    fn pane(&self, id: Option<u64>, cx: &mut Context<Self>) -> Div {
         let Some(tab) = id.and_then(|id| self.tab(id)) else {
             return col()
                 .flex_1()
@@ -748,7 +767,28 @@ impl EditView {
                     .flex_1()
                     .min_h(px(0.))
                     .min_w(px(0.))
-                    .child(tab.editor.clone()),
+                    .flex()
+                    .items_stretch()
+                    .child(div().flex_1().min_w_0().child(tab.editor.clone()))
+                    .when(
+                        tab.preview
+                            && bd_edit::markdown::is_markdown(&tab.base.path().to_string_lossy()),
+                        |d| {
+                            let field = tab.editor.read(cx);
+                            let snapshot = field.snapshot();
+                            let source = snapshot.read(0..snapshot.bytes()).unwrap_or_default();
+                            let caret = field.selection().head;
+                            d.child(divider_v()).child(div().flex_1().min_w_0().child(
+                                super::markdown::render_preview(
+                                    tab.id,
+                                    &source,
+                                    caret,
+                                    &tab.preview_scroll,
+                                    cx,
+                                ),
+                            ))
+                        },
+                    ),
             )
     }
 }
@@ -838,9 +878,9 @@ impl gpui::Render for EditView {
                                     .items_stretch()
                                     .flex_1()
                                     .min_h(px(0.))
-                                    .child(self.pane(self.active))
+                                    .child(self.pane(self.active, cx))
                                     .when(self.split, |d| {
-                                        d.child(divider_v()).child(self.pane(self.other))
+                                        d.child(divider_v()).child(self.pane(self.other, cx))
                                     }),
                             ),
                     ),

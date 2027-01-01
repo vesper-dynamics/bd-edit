@@ -37,6 +37,7 @@ cargo build --locked
   project is supplied; toggle it with the project icon or Ctrl+B. Ctrl+P reveals
   Quick Open. Explicit project selection, virtual collapsible tree, tabs
   with dirty indicators, and two independent editor panes.
+- Markdown files have a live native preview (Ctrl+Shift+M), linked to source positions in both directions. Click a rendered block to jump to source.
 - Native document input, undo/redo, line numbers, monospaced source and
   lightweight line-based lexical highlight roles across the shared palettes.
   Switch explicitly between Code, Vim-style and Helix-style shared bindings.
@@ -58,7 +59,7 @@ directory links. Project content search is explicit, bounded, and local.
 Ordinary edits and clipboard operations use the shared native field; there is
 no autosave, network lookup, or persistent index. Input is bounded to 512 KiB
 per document, 32 open tabs, 4,000 project entries and 200 search hits.
-The shared `bd-editor` engine owns the document and undo history, `bd-gui` provides native editing and theme roles, `bd-search` handles project search, and `bd-git` reads local Git state. [Synweft](https://github.com/vesper-dynamics/synweft) remains the collaborative workspace.
+The shared `bd-editor` engine owns the document and undo history, `bd-gui` provides native editing and theme roles, `bd-search` handles project search, and `bd-git` reads local Git state.
 
 ## Desktop entry
 

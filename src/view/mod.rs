@@ -1,4 +1,6 @@
 //! Host state, tabs and explicit effects. The actual editor is a shared DocumentField.
+mod markdown;
+mod preview;
 mod render;
 mod searching;
 use bd_edit::{
@@ -25,6 +27,9 @@ struct Tab {
     dirty: bool,
     revision: u64,
     _focus: gpui::Subscription,
+    preview: bool,
+    preview_scroll: gpui::ScrollHandle,
+    preview_anchor: Option<(u64, usize)>,
 }
 impl Tab {
     fn is_dirty(&self, cx: &Context<EditView>) -> bool {
@@ -241,8 +246,13 @@ impl EditView {
                     field.set_code_presentation(
                         CodePresentation {
                             line_numbers: true,
-                            syntax: source
-                                .then_some(syntax::source as bd_gui::document::SyntaxLine),
+                            syntax: if bd_edit::markdown::is_markdown(
+                                &base.path().to_string_lossy(),
+                            ) {
+                                Some(bd_edit::markdown::highlights as bd_gui::document::SyntaxLine)
+                            } else {
+                                source.then_some(syntax::source as bd_gui::document::SyntaxLine)
+                            },
                             markers,
                         },
                         cx,
@@ -261,6 +271,7 @@ impl EditView {
                                 f.update(cx, |doc, cx| doc.set_gutter_markers(BTreeMap::new(), cx));
                             }
                         }
+                        v.sync_preview_from_editor(id, cx);
                         cx.notify();
                     }
                 })
@@ -272,6 +283,9 @@ impl EditView {
                 });
                 self.tabs.push(Tab {
                     _focus: focus,
+                    preview: false,
+                    preview_scroll: gpui::ScrollHandle::new(),
+                    preview_anchor: None,
                     id,
                     dirty: new,
                     revision: 0,
@@ -698,6 +712,7 @@ impl EditView {
                     }
                 }
                 ("b", false) => self.toggle_project(w, cx),
+                ("m", true) => self.toggle_preview(w, cx),
                 ("p", false) => self.show(SearchMode::Quick, w, cx),
                 ("f", true) => self.show(SearchMode::Project, w, cx),
                 ("f", false) => self.show(SearchMode::Find, w, cx),

@@ -27,9 +27,9 @@ fn main() {
 def test(kit):
     project = kit.files / "project"
     source = kit.write(project / "src/main.rs", SOURCE)
-    readme = kit.write(project / "README.md", "# Sample README\nVesper fixture.\n")
+    readme = kit.write(project / "README.md", "# Sample README\nVesper fixture.\n" + "\n".join(f"## Section {i}\nA **linked** paragraph.\n" for i in range(30)))
     desktop = kit.desktop()
-    for name, args in (("empty", []), ("split", ["--split", project, readme, source]), ("single", [source])):
+    for name, args in (("empty", []), ("split", ["--split", project, readme, source]), ("single", [source]), ("markdown", [readme])):
         app = desktop.app("bd-edit", *args)
         window, = desktop.windows(1)
         window.click(700, 500)
@@ -42,6 +42,17 @@ def test(kit):
             assert ImageChops.difference(before, area("menu")).getbbox(), "the File menu must open"
             window.click(700, 500)
             assert not ImageChops.difference(before, area("menu-closed")).getbbox(), "the menu must close"
+        if name == "markdown":
+            before = window.image("markdown-source")
+            desktop.key("ctrl+shift+m")
+            linked = window.image("markdown-linked")
+            assert ImageChops.difference(before, linked).getbbox(), "preview must open"
+            desktop.scroll(window.x + window.width * 3 // 4, window.y + 350, 700)
+            scrolled = window.image("markdown-scrolled")
+            assert ImageChops.difference(linked, scrolled).getbbox(), "preview must scroll"
+            desktop.key("ctrl+shift+m")
+            closed = window.image("markdown-closed")
+            assert ImageChops.difference(scrolled, closed).getbbox(), "preview must close"
         app.terminate()
         desktop.windows(0)
     assert source.read_text() == SOURCE
