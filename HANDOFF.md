@@ -1,14 +1,14 @@
 # bd-edit · handoff
 
-Updated 2026-12-31.
+Updated 2027-01-01.
 
 ## True now
 
-- Tabs, splits, project tree, quick open, search and replace, syntax colors, Git
-  gutters and Code, Vim or Helix keys.
-- Markdown preview and source-position navigation adapted from synweft.
+- Unified minimal header on the Dragon palette (`header_menu_region` for `File`/`Edit`/`View`, clean document tabs, contextual `Save` when dirty, `Find`), slim 40px collapsible project rail (`Ctrl+B`), splits, quick open, search/replace, syntax colors, Git gutters and Code, Vim or Helix keys.
+- Three-mode synced Markdown (`Edit`, `Split`, `Read`) sharing one buffer, selection, and bidirectional scroll sync (`Ctrl+Shift+M`).
 - Saving is atomic and refuses files changed elsewhere. Unsaved tabs ask first.
 - Opens text and source files by default inside Baby Dragon only.
+- Independent version `0.5.1`.
 
 ## Broken or untested
 

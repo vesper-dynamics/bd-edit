@@ -11,14 +11,30 @@ use bd_edit::{
 };
 use bd_editor::document::bindings::Keymap;
 use bd_gui::{
-    TextField,
+    HeaderMenuIntent, TextField,
     document::{CodePresentation, DocumentField},
+    motion::MotionValue,
 };
-use gpui::{AppContext, Context, Entity, Focusable, KeyDownEvent, UniformListScrollHandle, Window};
+use gpui::{
+    AppContext, Context, Entity, FocusHandle, Focusable, KeyDownEvent, UniformListScrollHandle,
+    Window,
+};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::PathBuf,
+    time::Instant,
 };
+
+pub(super) const SIDEBAR_COLLAPSED_WIDTH: f32 = 40.;
+pub(super) const SIDEBAR_EXPANDED_WIDTH: f32 = 260.;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum MarkdownView {
+    #[default]
+    Edit,
+    Split,
+    Read,
+}
 
 struct Tab {
     id: u64,
@@ -27,7 +43,7 @@ struct Tab {
     dirty: bool,
     revision: u64,
     _focus: gpui::Subscription,
-    preview: bool,
+    markdown_view: MarkdownView,
     preview_scroll: gpui::ScrollHandle,
     preview_anchor: Option<(u64, usize)>,
 }
@@ -46,13 +62,11 @@ enum SearchMode {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum FileAction {
-    OpenPath,
     New,
     Copy(u64),
 }
 
 pub struct EditView {
-    project_path: Entity<TextField>,
     file_path: Entity<TextField>,
     quick: Entity<TextField>,
     project_query: Entity<TextField>,
@@ -62,7 +76,9 @@ pub struct EditView {
     tree: Vec<usize>,
     collapsed: BTreeSet<PathBuf>,
     project_visible: bool,
+    sidebar_extent: MotionValue,
     header_menu: bd_gui::HeaderMenuState,
+    focus: FocusHandle,
     file_action: Option<FileAction>,
     tabs: Vec<Tab>,
     next_id: u64,
@@ -87,8 +103,7 @@ impl EditView {
         let field = |cx: &mut Context<Self>, name, placeholder, limit| {
             cx.new(|cx| TextField::new(name, placeholder, "", limit, cx).expect("valid field"))
         };
-        let project_path = field(cx, "Project folder", "Open a project folder…", 4096);
-        let file_path = field(cx, "File path", "Open or create a file…", 4096);
+        let file_path = field(cx, "File path", "Path for file…", 4096);
         let quick = field(cx, "Quick Open", "Find files…", 1024);
         let project_query = field(cx, "Project Search", "Search project files…", 1024);
         let find = field(cx, "Find", "Find text…", 1024);
@@ -98,7 +113,7 @@ impl EditView {
             cx.notify()
         })
         .detach();
-        for f in [&project_path, &file_path, &find, &replacement] {
+        for f in [&file_path, &find, &replacement] {
             cx.observe(f, |_, _, cx| cx.notify()).detach();
         }
         cx.observe(&project_query, |v, _, cx| {
@@ -107,8 +122,8 @@ impl EditView {
             cx.notify();
         })
         .detach();
+        let focus = cx.focus_handle();
         let mut v = Self {
-            project_path,
             file_path,
             quick,
             project_query,
@@ -118,7 +133,9 @@ impl EditView {
             tree: vec![],
             collapsed: BTreeSet::new(),
             project_visible: false,
+            sidebar_extent: MotionValue::new(SIDEBAR_COLLAPSED_WIDTH, Instant::now()),
             header_menu: bd_gui::HeaderMenuState::default(),
+            focus: focus.clone(),
             file_action: None,
             tabs: vec![],
             next_id: 1,
@@ -149,6 +166,9 @@ impl EditView {
         }
         if split {
             v.toggle_split(cx);
+        }
+        if v.tabs.is_empty() {
+            w.focus(&focus, cx);
         }
         v
     }
@@ -283,7 +303,7 @@ impl EditView {
                 });
                 self.tabs.push(Tab {
                     _focus: focus,
-                    preview: false,
+                    markdown_view: MarkdownView::Edit,
                     preview_scroll: gpui::ScrollHandle::new(),
                     preview_anchor: None,
                     id,
@@ -323,14 +343,6 @@ impl EditView {
                 v.collapsed.clear();
                 match result {
                     Ok((catalog, label, status)) => {
-                        v.project_path.update(cx, |f, cx| {
-                            let _ = f.set_text(catalog.root.to_string_lossy().into_owned(), cx);
-                        });
-                        v.status = format!(
-                            "{} project entries{}",
-                            catalog.entries.len(),
-                            if catalog.capped { " (bounded)" } else { "" }
-                        );
                         v.catalog = Some(catalog);
                         v.git_label = label;
                         v.git_status = status;
@@ -443,10 +455,14 @@ impl EditView {
         cx.notify();
     }
     fn restore_editor_focus(&self, w: &mut Window, cx: &mut Context<Self>) {
-        if let Some(t) = self.focused(w, cx).and_then(|id| self.tab(id)) {
+        if let Some(t) = self
+            .focused(w, cx)
+            .and_then(|id| self.tab(id))
+            .filter(|t| t.markdown_view != MarkdownView::Read)
+        {
             w.focus(&t.editor.read(cx).focus_handle(cx), cx);
         } else {
-            w.blur(cx);
+            w.focus(&self.focus, cx);
         }
     }
     fn confirm_file_action(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -455,7 +471,6 @@ impl EditView {
         }
         let path = PathBuf::from(self.file_path.read(cx).text().trim());
         match self.file_action {
-            Some(FileAction::OpenPath) => self.open_file(path, false, w, cx),
             Some(FileAction::New) => self.open_file(path, true, w, cx),
             Some(FileAction::Copy(id)) => self.save_copy(id, cx),
             None => {}
@@ -676,6 +691,13 @@ impl EditView {
         }
         cx.notify();
     }
+    fn apply_menu(&mut self, intent: HeaderMenuIntent, w: &mut Window, cx: &mut Context<Self>) {
+        let collapsed = self.header_menu.apply(intent);
+        if collapsed {
+            self.restore_editor_focus(w, cx);
+        }
+        cx.notify();
+    }
     fn toggle_project(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.project_visible = !self.project_visible;
         // Don't lose document focus or selection when the explorer disappears.
@@ -686,8 +708,8 @@ impl EditView {
             } else {
                 w.blur(cx);
             }
-        } else if self.active.is_none() {
-            w.focus(&self.project_path.read(cx).focus_handle(cx), cx);
+        } else if self.active.is_none() && self.catalog.is_some() {
+            w.focus(&self.quick.read(cx).focus_handle(cx), cx);
         }
         cx.notify();
     }

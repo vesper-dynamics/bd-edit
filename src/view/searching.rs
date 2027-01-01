@@ -13,16 +13,18 @@ impl EditView {
             self.project_visible = true;
         }
         let field = match mode {
-            SearchMode::Quick if self.catalog.is_none() => &self.project_path,
+            SearchMode::Quick if self.catalog.is_none() => None,
             SearchMode::Project if self.catalog.is_none() => {
                 self.status = "Open a project folder first.".into();
-                &self.project_path
+                None
             }
-            SearchMode::Quick => &self.quick,
-            SearchMode::Project => &self.project_query,
-            SearchMode::Find | SearchMode::Replace => &self.find,
+            SearchMode::Quick => Some(&self.quick),
+            SearchMode::Project => Some(&self.project_query),
+            SearchMode::Find | SearchMode::Replace => Some(&self.find),
         };
-        w.focus(&field.read(cx).focus_handle(cx), cx);
+        if let Some(field) = field {
+            w.focus(&field.read(cx).focus_handle(cx), cx);
+        }
         cx.notify();
     }
     pub(super) fn project_search(&mut self, cx: &mut Context<Self>) {

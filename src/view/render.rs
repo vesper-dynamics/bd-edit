@@ -1,13 +1,17 @@
-//! Native chrome, virtual tree, tab row and one or two shared document surfaces.
-use super::{EditView, FileAction, SearchMode};
+//! Native chrome, collapsible project rail, document tabs and synced Markdown/source surfaces.
+use super::{
+    EditView, FileAction, MarkdownView, SIDEBAR_COLLAPSED_WIDTH, SIDEBAR_EXPANDED_WIDTH, SearchMode,
+};
 use bd_editor::document::bindings::Keymap;
 use bd_gui::{
-    ActionAvailability, ButtonVariant, Icon, Role, action_button, col, color, divider_h, divider_v,
-    drag_spacer, header_menu_dropdown, header_menu_group_button, icon_button, icon_view,
-    keyboard_group, resize_grips, row, section_label, titlebar_shell,
+    ActionAvailability, ButtonVariant, HEADER_HEIGHT, HeaderMenuIntent, Icon, Role, Shape,
+    TypeScale, action_button, col, color, divider_h, divider_v, drag_spacer, header_menu_dropdown,
+    header_menu_left, header_menu_region, header_window_buttons, icon_button, keyboard_group,
+    motion::MORPH, resize_grips, row, section_label, segmented_track, titlebar_shell,
 };
-use gpui::{Context, Div, Window, div, prelude::*, px};
-use std::path::PathBuf;
+use gpui::{Context, Div, IntoElement, SharedString, Window, div, prelude::*, px};
+use std::time::{Duration, Instant};
+
 fn available(ok: bool) -> ActionAvailability {
     if ok {
         ActionAvailability::Ready
@@ -15,12 +19,30 @@ fn available(ok: bool) -> ActionAvailability {
         ActionAvailability::Disabled
     }
 }
+
 impl EditView {
     fn chrome(&self, w: &Window, cx: &mut Context<Self>) -> Div {
         let client = matches!(w.window_decorations(), gpui::Decorations::Client { .. });
-        let wide = w.viewport_size().width >= px(770.);
-        // Bound the tab strip to its useful intrinsic width so unused
-        // header space remains draggable rather than a giant empty widget.
+        let current = self.focused(w, cx).and_then(|id| self.tab(id));
+        let dirty = current.is_some_and(|t| t.dirty);
+        let md_mode = current
+            .filter(|t| bd_edit::markdown::is_markdown(&t.base.path().to_string_lossy()))
+            .map(|t| t.markdown_view);
+
+        let slot_width = if self.header_menu.is_expanded() {
+            px(148.)
+        } else {
+            px(0.)
+        };
+        let menu_region = header_menu_region(
+            "edit-menu",
+            slot_width,
+            &self.header_menu,
+            &["File", "Edit", "View"],
+            div(),
+            cx.listener(|v, intent: &HeaderMenuIntent, w, cx| v.apply_menu(*intent, w, cx)),
+        );
+
         let tab_width: f32 = self
             .tabs
             .iter()
@@ -34,61 +56,18 @@ impl EditView {
                     .chars()
                     .count()
                     .min(24);
-                62. + chars as f32 * 7.5
+                46. + chars as f32 * 7.5
             })
             .sum();
-        let room = (f32::from(w.viewport_size().width) - 450.).max(30.);
-        let menu_expanded = self.header_menu.is_expanded();
+        let reserved =
+            240. + if md_mode.is_some() { 160. } else { 0. } + if dirty { 64. } else { 0. };
+        let room = (f32::from(w.viewport_size().width) - reserved).max(40.);
+
         titlebar_shell()
             .when(client && !w.is_maximized() && !w.is_fullscreen(), |d| {
                 d.rounded_t_xl()
             })
-            .child(
-                icon_button("more", Icon::Menu, "Menu", menu_expanded).on_click(cx.listener(
-                    |v, _, w, cx| {
-                        v.header_menu.toggle();
-                        if !v.header_menu.is_expanded() {
-                            v.restore_editor_focus(w, cx);
-                        }
-                        cx.notify()
-                    },
-                )),
-            )
-            .child(
-                icon_button(
-                    "toggle-project",
-                    Icon::PanelLeft,
-                    "Project · Ctrl+B",
-                    self.project_visible,
-                )
-                .on_click(cx.listener(|v, _, w, cx| v.toggle_project(w, cx))),
-            )
-            .when(menu_expanded, |d| d.child(self.header_menu_bar(cx)))
-            .when(!menu_expanded, |d| {
-                d.child(
-                    row()
-                        .h_full()
-                        .px_1()
-                        .gap_1()
-                        .flex_none()
-                        .child(icon_view(Icon::Review, 18., Role::Accent))
-                        .when(wide && self.tabs.is_empty(), |d| d.child("Vesper · Edit"))
-                        .when(client, |d| {
-                            d.on_mouse_down(gpui::MouseButton::Left, |e, w, _| {
-                                if e.click_count == 2 {
-                                    w.zoom_window()
-                                } else {
-                                    w.start_window_move()
-                                }
-                            })
-                            .on_mouse_down(gpui::MouseButton::Right, |e, w, _| {
-                                w.show_window_menu(e.position)
-                            })
-                        }),
-                )
-                .child(self.file_actions(w, cx))
-            })
-            .child(self.view_actions(w, cx))
+            .child(menu_region)
             .when(!self.tabs.is_empty(), |d| {
                 d.child(
                     div()
@@ -98,73 +77,17 @@ impl EditView {
                         .child(self.tabs(cx)),
                 )
             })
-            .child(drag_spacer(client).min_w(px(64.)))
-            .when(client, |d| {
-                d.child(bd_gui::header_window_buttons(
-                    w,
-                    cx.listener(|v, _, w, cx| {
-                        if v.can_close(cx) {
-                            w.remove_window()
-                        }
-                    }),
-                ))
-            })
-    }
-    fn file_actions(&self, w: &Window, cx: &mut Context<Self>) -> Div {
-        let current = self.focused(w, cx).and_then(|id| self.tab(id));
-        let dirty = current.is_some_and(|t| t.dirty);
-        row()
-            .gap_1()
-            .flex_none()
-            .child(action_button(
-                "browse-files",
-                "Open",
-                ButtonVariant::Ghost,
-                available(!self.busy && !self.picking),
-                cx.listener(|v, _, w, cx| v.browse(false, w, cx)),
-            ))
-            .child(action_button(
-                "new",
-                "New",
-                ButtonVariant::Ghost,
-                available(!self.busy && !self.picking),
-                cx.listener(|v, _, w, cx| v.begin_file_action(FileAction::New, w, cx)),
-            ))
-            .when(current.is_some(), |d| {
+            .child(drag_spacer(client).min_w(px(48.)))
+            .when(dirty, |d| {
                 d.child(action_button(
                     "save",
                     "Save",
-                    if dirty {
-                        ButtonVariant::Primary
-                    } else {
-                        ButtonVariant::Ghost
-                    },
-                    available(dirty && !self.busy),
+                    ButtonVariant::Primary,
+                    available(!self.busy),
                     cx.listener(|v, _, w, cx| v.save(w, cx)),
                 ))
             })
-    }
-    fn view_actions(&self, w: &Window, cx: &mut Context<Self>) -> Div {
-        let current = self.focused(w, cx).and_then(|id| self.tab(id));
-        row()
-            .gap_1()
-            .flex_none()
-            .when(
-                current.is_some_and(|t| {
-                    bd_edit::markdown::is_markdown(&t.base.path().to_string_lossy())
-                }),
-                |d| {
-                    d.child(
-                        icon_button(
-                            "markdown-preview-toggle",
-                            Icon::Preview,
-                            "Markdown preview · Ctrl+Shift+M",
-                            current.is_some_and(|t| t.preview),
-                        )
-                        .on_click(cx.listener(|v, _, w, cx| v.toggle_preview(w, cx))),
-                    )
-                },
-            )
+            .when_some(md_mode, |d, mode| d.child(self.markdown_switcher(mode, cx)))
             .when(current.is_some(), |d| {
                 d.child(
                     icon_button(
@@ -176,41 +99,67 @@ impl EditView {
                     .on_click(cx.listener(|v, _, w, cx| v.show(SearchMode::Find, w, cx))),
                 )
             })
-    }
-    fn header_menu_bar(&self, cx: &mut Context<Self>) -> Div {
-        let active = self.header_menu.active_group;
-        let mut bar = row().flex_none().gap_1().items_center().px_1();
-        for (index, label) in ["File", "Edit", "View"].into_iter().enumerate() {
-            bar = bar.child(
-                header_menu_group_button(("edit-menu-group", index), label, active == Some(index))
-                    .on_hover(cx.listener(move |v, hovered: &bool, _, cx| {
-                        if *hovered {
-                            v.header_menu.hover_group(index);
-                            cx.notify();
+            .when(client, |d| {
+                d.child(header_window_buttons(
+                    w,
+                    cx.listener(|v, _, w, cx| {
+                        if v.can_close(cx) {
+                            w.remove_window()
                         }
-                    }))
-                    .on_click(cx.listener(move |v, _, _, cx| {
-                        v.header_menu.toggle_group(index);
-                        cx.notify();
-                    })),
+                    }),
+                ))
+            })
+    }
+
+    fn markdown_switcher(&self, active: MarkdownView, cx: &mut Context<Self>) -> Div {
+        let mut track = segmented_track().flex_none();
+        for (mode, id, label) in [
+            (MarkdownView::Edit, "md-mode-edit", "Edit"),
+            (MarkdownView::Split, "md-mode-split", "Split"),
+            (MarkdownView::Read, "md-mode-read", "Read"),
+        ] {
+            let selected = active == mode;
+            track = track.child(
+                div()
+                    .id(id)
+                    .role(gpui::Role::Button)
+                    .aria_label(format!("Markdown {label} view"))
+                    .aria_selected(selected)
+                    .tab_index(0)
+                    .focus_visible(|d| d.border_1().border_color(color(Role::Accent)))
+                    .px_2()
+                    .py(px(2.))
+                    .rounded(Shape::sm())
+                    .cursor_pointer()
+                    .text_size(TypeScale::sm())
+                    .when(selected, |d| {
+                        d.bg(color(Role::Focus)).text_color(color(Role::Body))
+                    })
+                    .when(!selected, |d| {
+                        d.text_color(color(Role::Muted))
+                            .hover(|h| h.bg(color(Role::Hover)).text_color(color(Role::Body)))
+                    })
+                    .on_click(cx.listener(move |v, _, w, cx| v.set_markdown_view(mode, w, cx)))
+                    .child(label),
             );
         }
-        bar
+        track
     }
+
     fn more(&self, group: usize, w: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let current = self.focused(w, cx);
         let dirty = current.and_then(|id| self.tab(id)).is_some_and(|t| t.dirty);
         let left_offset = match group {
-            0 => px(78.),
-            1 => px(122.),
-            _ => px(168.),
+            0 => header_menu_left(1),
+            1 => header_menu_left(1) + px(44.),
+            _ => header_menu_left(1) + px(88.),
         };
         let mut menu = header_menu_dropdown()
             .id("more-menu")
             .absolute()
             .left(left_offset)
-            .top(px(bd_gui::HEADER_HEIGHT + 2.))
-            .w(px(235.))
+            .top(px(HEADER_HEIGHT + 4.))
+            .w(px(225.))
             .max_h((w.viewport_size().height - px(92.)).max(px(100.)))
             .overflow_y_scroll()
             .occlude();
@@ -221,24 +170,17 @@ impl EditView {
                 menu = menu
                     .child(action_button(
                         "menu-open-file",
-                        "Open…",
+                        "Open",
                         ButtonVariant::Ghost,
                         available(!self.busy && !self.picking),
                         cx.listener(|v, _, w, cx| {
-                            v.header_menu.dismiss();
+                            v.apply_menu(HeaderMenuIntent::Dismiss, w, cx);
                             v.browse(false, w, cx);
                         }),
                     ))
                     .child(action_button(
-                        "open-path",
-                        "Open path…",
-                        ButtonVariant::Ghost,
-                        available(!self.busy),
-                        cx.listener(|v, _, w, cx| v.begin_file_action(FileAction::OpenPath, w, cx)),
-                    ))
-                    .child(action_button(
                         "menu-new-file",
-                        "New…",
+                        "New",
                         ButtonVariant::Ghost,
                         available(!self.busy && !self.picking),
                         cx.listener(|v, _, w, cx| v.begin_file_action(FileAction::New, w, cx)),
@@ -252,7 +194,7 @@ impl EditView {
                             ButtonVariant::Ghost,
                             available(dirty && !self.busy),
                             cx.listener(|v, _, w, cx| {
-                                v.header_menu.dismiss();
+                                v.apply_menu(HeaderMenuIntent::Dismiss, w, cx);
                                 v.save(w, cx);
                             }),
                         ))
@@ -265,10 +207,20 @@ impl EditView {
                                 v.begin_file_action(FileAction::Copy(id), w, cx)
                             }),
                         ))
+                        .child(action_button(
+                            "menu-close-tab",
+                            "Close tab",
+                            ButtonVariant::Ghost,
+                            available(!self.busy),
+                            cx.listener(move |v, _, w, cx| {
+                                v.apply_menu(HeaderMenuIntent::Dismiss, w, cx);
+                                v.close_tab(id, w, cx);
+                            }),
+                        ))
                         .when(dirty, |d| {
                             d.child(action_button(
                                 "discard",
-                                "Discard tab…",
+                                "Discard changes…",
                                 ButtonVariant::Ghost,
                                 available(!self.busy),
                                 cx.listener(move |v, _, _, cx| v.stage_discard(id, cx)),
@@ -323,8 +275,11 @@ impl EditView {
                                                     ActionAvailability::Ready,
                                                     cx.listener(move |v, _, w, cx| {
                                                         v.change_map(map, w, cx);
-                                                        v.header_menu.dismiss();
-                                                        cx.notify()
+                                                        v.apply_menu(
+                                                            HeaderMenuIntent::Dismiss,
+                                                            w,
+                                                            cx,
+                                                        );
                                                     }),
                                                 )
                                             },
@@ -347,7 +302,7 @@ impl EditView {
                         ButtonVariant::Ghost,
                         ActionAvailability::Ready,
                         cx.listener(|v, _, w, cx| {
-                            v.header_menu.dismiss();
+                            v.apply_menu(HeaderMenuIntent::Dismiss, w, cx);
                             v.toggle_project(w, cx);
                         }),
                     ))
@@ -362,20 +317,19 @@ impl EditView {
                         available(self.tabs.len() > 1 || self.split),
                         cx.listener(|v, _, w, cx| {
                             v.toggle_split(cx);
-                            v.header_menu.dismiss();
-                            v.restore_editor_focus(w, cx);
-                            cx.notify()
+                            v.apply_menu(HeaderMenuIntent::Dismiss, w, cx);
                         }),
                     ));
             }
         }
         menu
     }
+
     fn file_sheet(&self, cx: &mut Context<Self>) -> Div {
         let label = match self.file_action {
-            Some(FileAction::New) => "Create new file",
+            Some(FileAction::New) => "Create",
             Some(FileAction::Copy(_)) => "Save copy",
-            _ => "Open file",
+            None => "Confirm",
         };
         row()
             .gap_2()
@@ -398,6 +352,7 @@ impl EditView {
                 cx.listener(|v, _, w, cx| v.cancel_file_action(w, cx)),
             ))
     }
+
     fn discard_review(&self, cx: &mut Context<Self>) -> Div {
         let name = self
             .discard_pending
@@ -433,53 +388,97 @@ impl EditView {
                 }),
             ))
     }
+
     fn tabs(&self, cx: &mut Context<Self>) -> Div {
         let mut result = row().gap_1().px_1();
         for t in &self.tabs {
             let id = t.id;
-            let label = format!(
-                "{}{}",
-                {
-                    let name = t
-                        .base
-                        .path()
-                        .file_name()
-                        .unwrap_or_default()
-                        .to_string_lossy();
-                    if name.chars().count() > 24 {
-                        format!("{}…", name.chars().take(23).collect::<String>())
-                    } else {
-                        name.into_owned()
-                    }
-                },
-                if t.dirty { " •" } else { "" }
-            );
+            let active = Some(id) == self.target;
+            let name = t
+                .base
+                .path()
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy();
+            let short = if name.chars().count() > 24 {
+                format!("{}…", name.chars().take(23).collect::<String>())
+            } else {
+                name.into_owned()
+            };
+            let label = if t.dirty {
+                format!("{short} •")
+            } else {
+                short
+            };
+
             result = result.child(
-                div().id(("tab-scope", id)).flex_none().child(
-                    row()
-                        .gap_1()
-                        .flex_none()
-                        .child(action_button(
-                            "tab",
-                            label,
-                            if Some(id) == self.target {
-                                ButtonVariant::Primary
-                            } else {
-                                ButtonVariant::Ghost
-                            },
-                            ActionAvailability::Ready,
-                            cx.listener(move |v, _, w, cx| v.focus_tab(id, w, cx)),
-                        ))
-                        .child(
-                            icon_button("close-tab", Icon::Close, "Close tab", false)
-                                .on_click(cx.listener(move |v, _, w, cx| v.close_tab(id, w, cx))),
-                        ),
-                ),
+                div()
+                    .id(("tab-scope", id))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .px_2()
+                    .py(px(3.))
+                    .rounded_md()
+                    .cursor_pointer()
+                    .text_size(px(12.5))
+                    .when(active, |d| {
+                        d.bg(color(Role::Focus)).text_color(color(Role::Body))
+                    })
+                    .when(!active, |d| {
+                        d.text_color(color(Role::Muted))
+                            .hover(|h| h.bg(color(Role::Hover)).text_color(color(Role::Body)))
+                    })
+                    .on_click(cx.listener(move |v, _, w, cx| v.focus_tab(id, w, cx)))
+                    .child(SharedString::from(label))
+                    .child(
+                        div()
+                            .id(("close-tab", id))
+                            .role(gpui::Role::Button)
+                            .aria_label("Close tab")
+                            .px(px(3.))
+                            .rounded_sm()
+                            .text_size(px(11.))
+                            .text_color(color(Role::Muted))
+                            .hover(|h| h.bg(color(Role::Raised)).text_color(color(Role::Body)))
+                            .on_click(cx.listener(move |v, _, w, cx| {
+                                cx.stop_propagation();
+                                v.close_tab(id, w, cx);
+                            }))
+                            .child("×"),
+                    ),
             );
         }
         div().child(div().id("tabs").w_full().overflow_x_scroll().child(result))
     }
-    fn sidebar(&self, cx: &mut Context<Self>) -> Div {
+
+    fn sidebar(&self, width: f32, cx: &mut Context<Self>) -> Div {
+        let toggle_btn = icon_button(
+            "toggle-project",
+            Icon::PanelLeft,
+            if self.project_visible {
+                "Collapse project · Ctrl+B"
+            } else {
+                "Show project · Ctrl+B"
+            },
+            self.project_visible,
+        )
+        .on_click(cx.listener(|v, _, w, cx| v.toggle_project(w, cx)));
+
+        if width < 96. {
+            return col()
+                .w(px(width))
+                .flex_none()
+                .h_full()
+                .items_center()
+                .py_1()
+                .bg(color(Role::Panel))
+                .border_r_1()
+                .border_color(color(Role::Border).opacity(0.45))
+                .child(toggle_btn);
+        }
+
         let host = cx.entity();
         let list = bd_gui::interaction::virtual_list(
             "edit-tree",
@@ -569,22 +568,32 @@ impl EditView {
         col()
             .h_full()
             .min_h(px(0.))
-            .w(px(265.))
+            .w(px(SIDEBAR_EXPANDED_WIDTH))
             .flex_none()
             .gap_2()
-            .p_2()
+            .p_1()
             .bg(color(Role::Panel))
+            .border_r_1()
+            .border_color(color(Role::Border).opacity(0.45))
             .child(
                 row()
-                    .justify_between()
+                    .gap_1()
+                    .items_center()
+                    .child(toggle_btn)
                     .child(
-                        div().flex_1().truncate().child(
-                            self.catalog
-                                .as_ref()
-                                .and_then(|c| c.root.file_name())
-                                .map(|n| n.to_string_lossy().into_owned())
-                                .unwrap_or_else(|| "Project".into()),
-                        ),
+                        div()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .truncate()
+                            .text_size(TypeScale::sm())
+                            .text_color(color(Role::Muted))
+                            .child(
+                                self.catalog
+                                    .as_ref()
+                                    .and_then(|c| c.root.file_name())
+                                    .map(|n| n.to_string_lossy().into_owned())
+                                    .unwrap_or_else(|| "Project".into()),
+                            ),
                     )
                     .child(
                         icon_button("browse-project", Icon::Files, "Open folder", false)
@@ -592,7 +601,7 @@ impl EditView {
                     )
                     .when(self.catalog.is_some(), |d| {
                         d.child(
-                            icon_button("refresh-project", Icon::Refresh, "Refresh project", false)
+                            icon_button("refresh-project", Icon::Refresh, "Refresh", false)
                                 .on_click(cx.listener(|v, _, _, cx| {
                                     if let Some(root) = v.catalog.as_ref().map(|c| c.root.clone()) {
                                         v.open_project(root, cx)
@@ -602,25 +611,30 @@ impl EditView {
                     }),
             )
             .when(self.catalog.is_none(), |d| {
-                d.child(self.project_path.clone()).child(action_button(
+                d.child(div().px_2().py_2().child(action_button(
                     "open-project",
-                    "Open folder path",
+                    "Open folder",
                     ButtonVariant::Secondary,
-                    available(!self.busy),
-                    cx.listener(|v, _, _, cx| {
-                        v.open_project(PathBuf::from(v.project_path.read(cx).text().trim()), cx)
-                    }),
-                ))
+                    available(!self.busy && !self.picking),
+                    cx.listener(|v, _, w, cx| v.browse(true, w, cx)),
+                )))
             })
-            .when(self.catalog.is_some(), |d| d.child(self.quick.clone()))
+            .when(self.catalog.is_some(), |d| {
+                d.child(div().px_1().child(self.quick.clone()))
+            })
             .child(div().flex_1().min_h(px(0.)).child(list))
-            .child(
-                div()
-                    .text_size(bd_gui::TypeScale::sm())
-                    .text_color(color(Role::Muted))
-                    .child(self.git_label.clone()),
-            )
+            .when(self.catalog.is_some(), |d| {
+                d.child(
+                    div()
+                        .px_2()
+                        .py_1()
+                        .text_size(TypeScale::sm())
+                        .text_color(color(Role::Muted))
+                        .child(self.git_label.clone()),
+                )
+            })
     }
+
     fn search_bar(&self, cx: &mut Context<Self>) -> Div {
         let close = |cx: &mut Context<Self>| {
             icon_button("close-search", Icon::Close, "Close search · Esc", false).on_click(
@@ -726,6 +740,7 @@ impl EditView {
         }
         root
     }
+
     fn pane(&self, id: Option<u64>, cx: &mut Context<Self>) -> Div {
         let Some(tab) = id.and_then(|id| self.tab(id)) else {
             return col()
@@ -734,12 +749,49 @@ impl EditView {
                 .items_center()
                 .justify_center()
                 .child(
-                    div()
-                        .text_color(color(Role::Muted))
-                        .text_size(bd_gui::TypeScale::base())
-                        .child("Open a file or create a new one"),
+                    row()
+                        .gap_2()
+                        .child(action_button(
+                            "empty-open",
+                            "Open",
+                            ButtonVariant::Primary,
+                            available(!self.busy && !self.picking),
+                            cx.listener(|v, _, w, cx| v.browse(false, w, cx)),
+                        ))
+                        .child(action_button(
+                            "empty-new",
+                            "New",
+                            ButtonVariant::Ghost,
+                            available(!self.busy && !self.picking),
+                            cx.listener(|v, _, w, cx| v.begin_file_action(FileAction::New, w, cx)),
+                        )),
                 );
         };
+        let is_md = bd_edit::markdown::is_markdown(&tab.base.path().to_string_lossy());
+        let mode = if is_md {
+            tab.markdown_view
+        } else {
+            MarkdownView::Edit
+        };
+        let preview_pane = |cx: &mut Context<Self>| {
+            let field = tab.editor.read(cx);
+            let snapshot = field.snapshot();
+            let source = snapshot.read(0..snapshot.bytes()).unwrap_or_default();
+            let caret = field.selection().head;
+            div()
+                .flex_1()
+                .min_w_0()
+                .min_h_0()
+                .flex()
+                .child(super::markdown::render_preview(
+                    tab.id,
+                    &source,
+                    caret,
+                    &tab.preview_scroll,
+                    cx,
+                ))
+        };
+
         col()
             .flex_1()
             .min_w(px(0.))
@@ -749,7 +801,7 @@ impl EditView {
                     div()
                         .px_2()
                         .py_1()
-                        .text_size(bd_gui::TypeScale::sm())
+                        .text_size(TypeScale::sm())
                         .text_color(color(Role::Muted))
                         .overflow_hidden()
                         .child(
@@ -769,31 +821,44 @@ impl EditView {
                     .min_w(px(0.))
                     .flex()
                     .items_stretch()
-                    .child(div().flex_1().min_w_0().child(tab.editor.clone()))
-                    .when(
-                        tab.preview
-                            && bd_edit::markdown::is_markdown(&tab.base.path().to_string_lossy()),
-                        |d| {
-                            let field = tab.editor.read(cx);
-                            let snapshot = field.snapshot();
-                            let source = snapshot.read(0..snapshot.bytes()).unwrap_or_default();
-                            let caret = field.selection().head;
-                            d.child(divider_v()).child(div().flex_1().min_w_0().child(
-                                super::markdown::render_preview(
-                                    tab.id,
-                                    &source,
-                                    caret,
-                                    &tab.preview_scroll,
-                                    cx,
-                                ),
-                            ))
-                        },
-                    ),
+                    .when(mode == MarkdownView::Edit, |d| {
+                        d.child(div().flex_1().min_w_0().child(tab.editor.clone()))
+                    })
+                    .when(mode == MarkdownView::Split, |d| {
+                        d.child(div().flex_1().min_w_0().child(tab.editor.clone()))
+                            .child(divider_v())
+                            .child(preview_pane(cx))
+                    })
+                    .when(mode == MarkdownView::Read, |d| d.child(preview_pane(cx))),
             )
     }
 }
+
 impl gpui::Render for EditView {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let now = Instant::now();
+        let target = if self.project_visible {
+            SIDEBAR_EXPANDED_WIDTH
+        } else {
+            SIDEBAR_COLLAPSED_WIDTH
+        };
+        self.sidebar_extent.retarget(
+            target,
+            if cx.reduce_motion() {
+                Duration::ZERO
+            } else {
+                MORPH
+            },
+            now,
+        );
+        if self.sidebar_extent.moving(now) {
+            w.request_animation_frame();
+        }
+        let sidebar_width = self
+            .sidebar_extent
+            .value(now)
+            .clamp(SIDEBAR_COLLAPSED_WIDTH, SIDEBAR_EXPANDED_WIDTH);
+
         let details = self
             .focused(w, cx)
             .and_then(|id| self.tab(id))
@@ -814,7 +879,9 @@ impl gpui::Render for EditView {
                 )
             })
             .unwrap_or_default();
+
         keyboard_group(div().relative())
+            .track_focus(&self.focus)
             .when(
                 matches!(w.window_decorations(), gpui::Decorations::Client { .. })
                     && !w.is_maximized()
@@ -834,15 +901,13 @@ impl gpui::Render for EditView {
                         .absolute()
                         .left_0()
                         .right_0()
-                        .top(px(bd_gui::HEADER_HEIGHT + 1.))
+                        .top(px(HEADER_HEIGHT + 1.))
                         .bottom_0()
                         .occlude()
                         .on_mouse_down(
                             gpui::MouseButton::Left,
                             cx.listener(|v, _, w, cx| {
-                                v.header_menu.dismiss();
-                                v.restore_editor_focus(w, cx);
-                                cx.notify()
+                                v.apply_menu(HeaderMenuIntent::Dismiss, w, cx);
                             }),
                         ),
                 ))
@@ -860,9 +925,13 @@ impl gpui::Render for EditView {
                     .items_stretch()
                     .flex_1()
                     .min_h(px(0.))
-                    .when(self.project_visible, |d| {
-                        d.child(self.sidebar(cx)).child(divider_v())
-                    })
+                    .child(
+                        div()
+                            .w(px(sidebar_width))
+                            .flex_none()
+                            .overflow_hidden()
+                            .child(self.sidebar(sidebar_width, cx)),
+                    )
                     .child(
                         col()
                             .h_full()
@@ -894,13 +963,13 @@ impl gpui::Render for EditView {
                         .child(
                             div()
                                 .flex_1()
-                                .text_size(bd_gui::TypeScale::sm())
+                                .text_size(TypeScale::sm())
                                 .text_color(color(Role::Muted))
                                 .child(self.status.clone()),
                         )
                         .child(
                             div()
-                                .text_size(bd_gui::TypeScale::sm())
+                                .text_size(TypeScale::sm())
                                 .text_color(color(Role::Muted))
                                 .child(details),
                         ),

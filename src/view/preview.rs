@@ -1,10 +1,30 @@
 //! Per-tab Markdown preview and source navigation, reusing the shared document field.
-use super::EditView;
+use super::{EditView, MarkdownView};
 use bd_edit::markdown;
 use gpui::{Context, Focusable, Window, point, px};
 
 impl EditView {
-    pub(super) fn toggle_preview(&mut self, w: &Window, cx: &mut Context<Self>) {
+    pub(super) fn toggle_preview(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = self.focused(w, cx) else {
+            return;
+        };
+        let Some(tab) = self.tab(id) else {
+            return;
+        };
+        let next = match tab.markdown_view {
+            MarkdownView::Edit => MarkdownView::Split,
+            MarkdownView::Split => MarkdownView::Read,
+            MarkdownView::Read => MarkdownView::Edit,
+        };
+        self.set_markdown_view(next, w, cx);
+    }
+
+    pub(super) fn set_markdown_view(
+        &mut self,
+        mode: MarkdownView,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(id) = self.focused(w, cx) else {
             return;
         };
@@ -14,14 +34,21 @@ impl EditView {
         if !markdown::is_markdown(&tab.base.path().to_string_lossy()) {
             return;
         }
-        tab.preview = !tab.preview;
+        tab.markdown_view = mode;
         tab.preview_anchor = None;
-        self.sync_preview_from_editor(id, cx);
+        if mode != MarkdownView::Edit {
+            self.sync_preview_from_editor(id, cx);
+        }
+        self.restore_editor_focus(w, cx);
         cx.notify();
     }
 
     pub(super) fn sync_preview_from_editor(&mut self, id: u64, cx: &mut Context<Self>) {
-        let Some(tab) = self.tabs.iter_mut().find(|t| t.id == id && t.preview) else {
+        let Some(tab) = self
+            .tabs
+            .iter_mut()
+            .find(|t| t.id == id && t.markdown_view != MarkdownView::Edit)
+        else {
             return;
         };
         let field = tab.editor.read(cx);
@@ -41,7 +68,11 @@ impl EditView {
     }
 
     pub(super) fn sync_editor_from_preview(&mut self, id: u64, cx: &mut Context<Self>) {
-        let Some(tab) = self.tabs.iter_mut().find(|t| t.id == id && t.preview) else {
+        let Some(tab) = self
+            .tabs
+            .iter_mut()
+            .find(|t| t.id == id && t.markdown_view != MarkdownView::Edit)
+        else {
             return;
         };
         let max = f32::from(tab.preview_scroll.max_offset().y);
@@ -69,6 +100,11 @@ impl EditView {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == id)
+            && tab.markdown_view == MarkdownView::Read
+        {
+            tab.markdown_view = MarkdownView::Split;
+        }
         let Some(tab) = self.tab(id) else {
             return;
         };

@@ -14,7 +14,7 @@ fn main() {
         }
         if !literal && (arg == "--help" || arg == "-h") {
             println!(
-                "bd-edit [--split] [FILE | FOLDER]… [--headless-check]\nNative Vesper editor. Files save only on explicit Save."
+                "bd-edit [--split] [FILE | FOLDER]… [--headless-check]\nNative Baby Dragon editor. Files save only on explicit Save."
             );
             return;
         }
@@ -49,7 +49,7 @@ fn main() {
     let done = passed.clone();
     app.run(move |cx: &mut App| {
         cx.on_window_closed(|cx, _| cx.quit()).detach();
-        bd_gui::start_theme_sync(cx, bd_gui::DesktopTheme::Vesper, None);
+        bd_gui::start_theme_sync(cx, bd_gui::DesktopTheme::Dragon, None);
         let Ok(spec) = bd_gui::AppWindowSpec::standard("org.babydragon.edit") else {
             cx.quit();
             return;
@@ -60,7 +60,7 @@ fn main() {
             options.window_background = gpui::WindowBackgroundAppearance::Transparent;
         }
         let opening = cx.open_window(options, move |w, cx| {
-            w.set_window_title("Vesper • Edit");
+            w.set_window_title("Edit");
             let entity = cx.new(|cx| view::EditView::new(paths, split, w, cx));
             let weak = entity.downgrade();
             w.on_window_should_close(cx, move |_, cx| {

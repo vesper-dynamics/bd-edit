@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Open the editor empty, with one file or split, and leave the files unchanged."""
+"""Open the editor empty, with one file, split, or Markdown, and leave the files unchanged."""
 from pathlib import Path
 import sys
 
@@ -8,7 +8,7 @@ from PIL import ImageChops
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "bd-testkit"))
 from bd_testkit import run
 
-SOURCE = """// Vesper Linux • sample project
+SOURCE = """// Baby Dragon • sample project
 use std::path::Path;
 
 fn main() {
@@ -27,32 +27,44 @@ fn main() {
 def test(kit):
     project = kit.files / "project"
     source = kit.write(project / "src/main.rs", SOURCE)
-    readme = kit.write(project / "README.md", "# Sample README\nVesper fixture.\n" + "\n".join(f"## Section {i}\nA **linked** paragraph.\n" for i in range(30)))
+    readme = kit.write(
+        project / "README.md",
+        "# Sample README\nBaby Dragon fixture.\n"
+        + "\n".join(f"## Section {i}\nA **linked** paragraph.\n" for i in range(30)),
+    )
     desktop = kit.desktop()
-    for name, args in (("empty", []), ("split", ["--split", project, readme, source]), ("single", [source]), ("markdown", [readme])):
+    for name, args in (
+        ("empty", []),
+        ("split", ["--split", project, readme, source]),
+        ("single", [source]),
+        ("markdown", [readme]),
+    ):
         app = desktop.app("bd-edit", *args)
         window, = desktop.windows(1)
         window.click(700, 500)
-        area = lambda name: window.image(name, (80, 48, 310, 300))
+        area = lambda label: window.image(label, (40, 44, 280, 280))
         before = area(name)
         if name == "single":
-            # The menu button reveals File, Edit and View; File opens the list.
+            # The inline header menu reveals File, Edit and View; File opens the list.
             window.click(24, 21)
-            window.click(100, 21)
+            window.click(62, 21)
             assert ImageChops.difference(before, area("menu")).getbbox(), "the File menu must open"
             window.click(700, 500)
             assert not ImageChops.difference(before, area("menu-closed")).getbbox(), "the menu must close"
         if name == "markdown":
-            before = window.image("markdown-source")
+            before_md = window.image("markdown-source")
             desktop.key("ctrl+shift+m")
-            linked = window.image("markdown-linked")
-            assert ImageChops.difference(before, linked).getbbox(), "preview must open"
+            linked = window.image("markdown-split")
+            assert ImageChops.difference(before_md, linked).getbbox(), "split preview must open"
             desktop.scroll(window.x + window.width * 3 // 4, window.y + 350, 700)
             scrolled = window.image("markdown-scrolled")
             assert ImageChops.difference(linked, scrolled).getbbox(), "preview must scroll"
             desktop.key("ctrl+shift+m")
+            reader = window.image("markdown-read")
+            assert ImageChops.difference(scrolled, reader).getbbox(), "full-sheet Read mode must open"
+            desktop.key("ctrl+shift+m")
             closed = window.image("markdown-closed")
-            assert ImageChops.difference(scrolled, closed).getbbox(), "preview must close"
+            assert ImageChops.difference(reader, closed).getbbox(), "cycle must return to Edit mode"
         app.terminate()
         desktop.windows(0)
     assert source.read_text() == SOURCE
