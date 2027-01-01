@@ -1,6 +1,6 @@
 //! Native standalone editor. No background indexing, clipboard writes or implicit file changes.
 mod view;
-use gpui::{App, AppContext};
+use bd_gui::ui::{App, AppContext};
 use std::{cell::Cell, path::PathBuf, rc::Rc, time::Duration};
 fn main() {
     let mut paths = vec![];
@@ -41,7 +41,7 @@ fn main() {
         std::process::exit(2)
     }
     let app = if headless {
-        gpui_platform::headless()
+        bd_gui::headless_application()
     } else {
         bd_gui::application()
     };
@@ -49,16 +49,13 @@ fn main() {
     let done = passed.clone();
     app.run(move |cx: &mut App| {
         cx.on_window_closed(|cx, _| cx.quit()).detach();
-        bd_gui::start_theme_sync(cx, bd_gui::DesktopTheme::Dragon, None);
+        bd_gui::start_theme_sync(cx);
         let Ok(spec) = bd_gui::AppWindowSpec::standard("org.babydragon.edit") else {
             cx.quit();
             return;
         };
         let mut options = spec.options(cx, None);
-        #[cfg(target_os = "linux")]
-        {
-            options.window_background = gpui::WindowBackgroundAppearance::Transparent;
-        }
+        bd_gui::apply_transparent_background(&mut options);
         let opening = cx.open_window(options, move |w, cx| {
             w.set_window_title("Edit");
             let entity = cx.new(|cx| view::EditView::new(paths, split, w, cx));

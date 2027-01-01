@@ -5,11 +5,17 @@ use super::{
 use bd_editor::document::bindings::Keymap;
 use bd_gui::{
     ActionAvailability, ButtonVariant, HEADER_HEIGHT, HeaderMenuIntent, Icon, Role, Shape,
-    TypeScale, action_button, col, color, divider_h, divider_v, drag_spacer, header_menu_dropdown,
-    header_menu_left, header_menu_region, header_window_buttons, icon_button, keyboard_group,
-    motion::MORPH, resize_grips, row, section_label, segmented_track, titlebar_shell,
+    TypeScale, action_button, col, color, divider_h, divider_v, drag_spacer, header_menu_backdrop,
+    header_menu_dropdown, header_menu_left, header_menu_region, header_window_buttons, icon_button,
+    motion::MORPH,
+    prelude::*,
+    resize_grips, row, section_label, segmented_track, sidebar_rail, titlebar_shell,
+    ui::{
+        A11yRole, Context, Decorations, Div, IntoElement, Render, SharedString, Window, deferred,
+        div, px,
+    },
+    window_frame,
 };
-use gpui::{Context, Div, IntoElement, SharedString, Window, div, prelude::*, px};
 use std::time::{Duration, Instant};
 
 fn available(ok: bool) -> ActionAvailability {
@@ -22,7 +28,7 @@ fn available(ok: bool) -> ActionAvailability {
 
 impl EditView {
     fn chrome(&self, w: &Window, cx: &mut Context<Self>) -> Div {
-        let client = matches!(w.window_decorations(), gpui::Decorations::Client { .. });
+        let client = matches!(w.window_decorations(), Decorations::Client { .. });
         let current = self.focused(w, cx).and_then(|id| self.tab(id));
         let dirty = current.is_some_and(|t| t.dirty);
         let md_mode = current
@@ -122,7 +128,7 @@ impl EditView {
             track = track.child(
                 div()
                     .id(id)
-                    .role(gpui::Role::Button)
+                    .role(A11yRole::Button)
                     .aria_label(format!("Markdown {label} view"))
                     .aria_selected(selected)
                     .tab_index(0)
@@ -435,7 +441,7 @@ impl EditView {
                     .child(
                         div()
                             .id(("close-tab", id))
-                            .role(gpui::Role::Button)
+                            .role(A11yRole::Button)
                             .aria_label("Close tab")
                             .px(px(3.))
                             .rounded_sm()
@@ -467,16 +473,7 @@ impl EditView {
         .on_click(cx.listener(|v, _, w, cx| v.toggle_project(w, cx)));
 
         if width < 96. {
-            return col()
-                .w(px(width))
-                .flex_none()
-                .h_full()
-                .items_center()
-                .py_1()
-                .bg(color(Role::Panel))
-                .border_r_1()
-                .border_color(color(Role::Border).opacity(0.45))
-                .child(toggle_btn);
+            return sidebar_rail(width, toggle_btn);
         }
 
         let host = cx.entity();
@@ -834,7 +831,7 @@ impl EditView {
     }
 }
 
-impl gpui::Render for EditView {
+impl Render for EditView {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let now = Instant::now();
         let target = if self.project_visible {
@@ -880,39 +877,18 @@ impl gpui::Render for EditView {
             })
             .unwrap_or_default();
 
-        keyboard_group(div().relative())
+        window_frame(w)
             .track_focus(&self.focus)
-            .when(
-                matches!(w.window_decorations(), gpui::Decorations::Client { .. })
-                    && !w.is_maximized()
-                    && !w.is_fullscreen(),
-                |d| d.rounded_xl().overflow_hidden(),
-            )
-            .size_full()
             .flex()
             .flex_col()
-            .bg(bd_gui::canvas_bg())
-            .text_color(color(Role::Body))
             .on_key_down(cx.listener(Self::key))
             .child(self.chrome(w, cx))
             .when(self.header_menu.is_expanded(), |d| {
-                d.child(gpui::deferred(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .right_0()
-                        .top(px(HEADER_HEIGHT + 1.))
-                        .bottom_0()
-                        .occlude()
-                        .on_mouse_down(
-                            gpui::MouseButton::Left,
-                            cx.listener(|v, _, w, cx| {
-                                v.apply_menu(HeaderMenuIntent::Dismiss, w, cx);
-                            }),
-                        ),
-                ))
+                d.child(header_menu_backdrop(cx.listener(|v, _, w, cx| {
+                    v.apply_menu(HeaderMenuIntent::Dismiss, w, cx);
+                })))
                 .when_some(self.header_menu.active_group, |d, group| {
-                    d.child(gpui::deferred(self.more(group, w, cx)).with_priority(1))
+                    d.child(deferred(self.more(group, w, cx)).with_priority(1))
                 })
             })
             .when(self.file_action.is_some(), |d| d.child(self.file_sheet(cx)))

@@ -11,13 +11,13 @@ use bd_edit::{
 };
 use bd_editor::document::bindings::Keymap;
 use bd_gui::{
-    HeaderMenuIntent, TextField,
+    HeaderMenuIntent, SIDEBAR_RAIL_WIDTH, TextField,
     document::{CodePresentation, DocumentField},
     motion::MotionValue,
-};
-use gpui::{
-    AppContext, Context, Entity, FocusHandle, Focusable, KeyDownEvent, UniformListScrollHandle,
-    Window,
+    ui::{
+        AppContext, Context, Entity, FocusHandle, Focusable, KeyDownEvent, Keystroke,
+        PathPromptOptions, ScrollHandle, Subscription, UniformListScrollHandle, Window,
+    },
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -25,7 +25,7 @@ use std::{
     time::Instant,
 };
 
-pub(super) const SIDEBAR_COLLAPSED_WIDTH: f32 = 40.;
+pub(super) const SIDEBAR_COLLAPSED_WIDTH: f32 = SIDEBAR_RAIL_WIDTH;
 pub(super) const SIDEBAR_EXPANDED_WIDTH: f32 = 260.;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -42,9 +42,9 @@ struct Tab {
     editor: Entity<DocumentField>,
     dirty: bool,
     revision: u64,
-    _focus: gpui::Subscription,
+    _focus: Subscription,
     markdown_view: MarkdownView,
-    preview_scroll: gpui::ScrollHandle,
+    preview_scroll: ScrollHandle,
     preview_anchor: Option<(u64, usize)>,
 }
 impl Tab {
@@ -304,7 +304,7 @@ impl EditView {
                 self.tabs.push(Tab {
                     _focus: focus,
                     markdown_view: MarkdownView::Edit,
-                    preview_scroll: gpui::ScrollHandle::new(),
+                    preview_scroll: ScrollHandle::new(),
                     preview_anchor: None,
                     id,
                     dirty: new,
@@ -408,7 +408,7 @@ impl EditView {
         self.header_menu.dismiss();
         self.file_action = None;
         self.picking = true;
-        let picker = cx.prompt_for_paths(gpui::PathPromptOptions {
+        let picker = cx.prompt_for_paths(PathPromptOptions {
             files: !folders,
             directories: folders,
             multiple: !folders,
@@ -803,7 +803,7 @@ impl EditView {
             "project explorer must start collapsed"
         );
         let shortcut = |key| KeyDownEvent {
-            keystroke: gpui::Keystroke::parse(key).expect("valid fixture shortcut"),
+            keystroke: Keystroke::parse(key).expect("valid fixture shortcut"),
             is_held: false,
             prefer_character_input: false,
         };

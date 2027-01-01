@@ -539,8 +539,6 @@ dependencies = [
  "bd-git",
  "bd-gui",
  "bd-search",
- "gpui",
- "gpui_platform",
  "rustix",
  "tempfile",
 ]

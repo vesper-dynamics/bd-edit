@@ -1,8 +1,14 @@
 //! Native rendering and navigation for position-linked Markdown preview.
 use super::EditView;
 use bd_edit::markdown::{self, BlockKind, Span};
-use bd_gui::{Role, color};
-use gpui::{Context, Div, FontWeight, ScrollHandle, StyledText, div, prelude::*, px};
+use bd_gui::{
+    Role, color,
+    prelude::*,
+    ui::{
+        Context, Div, FontStyle, FontWeight, HighlightStyle, ScrollHandle, StyledText, div, px,
+        transparent_black,
+    },
+};
 fn styled_spans(spans: &[Span], base_role: Role) -> StyledText {
     let mut text = String::new();
     let mut runs = Vec::new();
@@ -13,7 +19,7 @@ fn styled_spans(spans: &[Span], base_role: Role) -> StyledText {
                 text.push_str(s);
                 runs.push((
                     start..text.len(),
-                    gpui::HighlightStyle {
+                    HighlightStyle {
                         color: Some(color(base_role)),
                         ..Default::default()
                     },
@@ -23,7 +29,7 @@ fn styled_spans(spans: &[Span], base_role: Role) -> StyledText {
                 text.push_str(s);
                 runs.push((
                     start..text.len(),
-                    gpui::HighlightStyle {
+                    HighlightStyle {
                         color: Some(color(Role::Body)),
                         font_weight: Some(FontWeight::BOLD),
                         ..Default::default()
@@ -34,9 +40,9 @@ fn styled_spans(spans: &[Span], base_role: Role) -> StyledText {
                 text.push_str(s);
                 runs.push((
                     start..text.len(),
-                    gpui::HighlightStyle {
+                    HighlightStyle {
                         color: Some(color(Role::Muted)),
-                        font_style: Some(gpui::FontStyle::Italic),
+                        font_style: Some(FontStyle::Italic),
                         ..Default::default()
                     },
                 ));
@@ -45,7 +51,7 @@ fn styled_spans(spans: &[Span], base_role: Role) -> StyledText {
                 text.push_str(s);
                 runs.push((
                     start..text.len(),
-                    gpui::HighlightStyle {
+                    HighlightStyle {
                         color: Some(color(Role::Literal)),
                         background_color: Some(color(Role::Raised)),
                         ..Default::default()
@@ -183,7 +189,7 @@ pub(super) fn render_preview(
             .border_color(if is_active {
                 color(Role::Accent)
             } else {
-                gpui::transparent_black()
+                transparent_black()
             })
             .rounded_sm()
             .cursor_pointer()

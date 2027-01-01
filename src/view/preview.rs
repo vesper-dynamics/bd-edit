@@ -1,7 +1,7 @@
 //! Per-tab Markdown preview and source navigation, reusing the shared document field.
 use super::{EditView, MarkdownView};
 use bd_edit::markdown;
-use gpui::{Context, Focusable, Window, point, px};
+use bd_gui::ui::{Context, Focusable, Window, point, px};
 
 impl EditView {
     pub(super) fn toggle_preview(&mut self, w: &mut Window, cx: &mut Context<Self>) {

@@ -1,7 +1,9 @@
 use super::{EditView, SearchMode};
 use bd_edit::{find, project::Hit};
-use bd_gui::document::DocumentField;
-use gpui::{Context, Entity, Focusable, Window};
+use bd_gui::{
+    document::DocumentField,
+    ui::{Context, Entity, Focusable, Window},
+};
 impl EditView {
     pub(super) fn show(&mut self, mode: SearchMode, w: &mut Window, cx: &mut Context<Self>) {
         self.target = self.focused(w, cx);
