@@ -1,6 +1,7 @@
 //! Native standalone editor. No background indexing, clipboard writes or implicit file changes.
 mod view;
-use bd_gui::ui::{App, AppContext};
+use bd_gui::runtime::{AppWindowSpec, RuntimeApp, open_window_with_guard};
+use bd_gui::ui::App;
 use std::{cell::Cell, path::PathBuf, rc::Rc, time::Duration};
 fn main() {
     let mut paths = vec![];
@@ -40,58 +41,49 @@ fn main() {
         eprintln!("Headless check requires synthetic file");
         std::process::exit(2)
     }
-    let app = if headless {
-        bd_gui::headless_application()
-    } else {
-        bd_gui::application()
-    };
     let passed = Rc::new(Cell::new(false));
     let done = passed.clone();
-    app.run(move |cx: &mut App| {
-        cx.on_window_closed(|cx, _| cx.quit()).detach();
-        bd_gui::start_theme_sync(cx);
-        let Ok(spec) = bd_gui::AppWindowSpec::standard("org.babydragon.edit") else {
-            cx.quit();
-            return;
-        };
-        let mut options = spec.options(cx, None);
-        bd_gui::apply_transparent_background(&mut options);
-        let opening = cx.open_window(options, move |w, cx| {
-            w.set_window_title("Edit");
-            let entity = cx.new(|cx| view::EditView::new(paths, split, w, cx));
-            let weak = entity.downgrade();
-            w.on_window_should_close(cx, move |_, cx| {
-                weak.update(cx, |v, cx| v.can_close(cx)).unwrap_or(true)
-            });
-            entity
-        });
-        cx.spawn(async move |cx| match opening.await {
-            Ok(window) => {
-                cx.update(|cx| cx.activate(true));
-                if headless {
-                    for _ in 0..100 {
-                        cx.background_executor()
-                            .timer(Duration::from_millis(30))
-                            .await;
-                        if cx.update(|cx| {
-                            window
-                                .update(cx, |v, w, cx| v.smoke(w, cx))
-                                .unwrap_or(false)
-                        }) {
-                            done.set(true);
-                            break;
+    RuntimeApp::new()
+        .headless(headless)
+        .run(move |cx: &mut App| {
+            let Ok(spec) = AppWindowSpec::standard("org.babydragon.edit") else {
+                cx.quit();
+                return;
+            };
+            let spec = spec.title("Edit").transparent(true);
+            let opening = open_window_with_guard(
+                cx,
+                &spec,
+                move |w, cx| view::EditView::new(paths, split, w, cx),
+                |v, _, cx| v.can_close(cx),
+            );
+            cx.spawn(async move |cx| match opening.await {
+                Ok(window) => {
+                    cx.update(|cx| cx.activate(true));
+                    if headless {
+                        for _ in 0..100 {
+                            cx.background_executor()
+                                .timer(Duration::from_millis(30))
+                                .await;
+                            if cx.update(|cx| {
+                                window
+                                    .update(cx, |v, w, cx| v.smoke(w, cx))
+                                    .unwrap_or(false)
+                            }) {
+                                done.set(true);
+                                break;
+                            }
                         }
+                        cx.update(|cx| cx.quit());
                     }
+                }
+                Err(e) => {
+                    eprintln!("Cannot open Vesper Edit: {e}");
                     cx.update(|cx| cx.quit());
                 }
-            }
-            Err(e) => {
-                eprintln!("Cannot open Vesper Edit: {e}");
-                cx.update(|cx| cx.quit());
-            }
-        })
-        .detach();
-    });
+            })
+            .detach();
+        });
     if headless {
         if !passed.get() {
             std::process::exit(1)
