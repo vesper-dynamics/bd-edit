@@ -10,10 +10,7 @@ use bd_gui::{
     motion::MORPH,
     prelude::*,
     resize_grips, row, section_label, segmented_track, sidebar_rail, titlebar_shell,
-    ui::{
-        A11yRole, Context, Decorations, Div, IntoElement, Render, SharedString, Window, deferred,
-        div, px,
-    },
+    ui::{A11yRole, Context, Div, IntoElement, Render, SharedString, Window, deferred, div, px},
     window_frame,
 };
 use std::time::{Duration, Instant};
@@ -28,7 +25,7 @@ fn available(ok: bool) -> ActionAvailability {
 
 impl EditView {
     fn chrome(&self, w: &Window, cx: &mut Context<Self>) -> Div {
-        let client = matches!(w.window_decorations(), Decorations::Client { .. });
+        let client = bd_gui::is_client_decorated(w);
         let current = self.focused(w, cx).and_then(|id| self.tab(id));
         let dirty = current.is_some_and(|t| t.dirty);
         let md_mode = current
@@ -477,7 +474,7 @@ impl EditView {
         }
 
         let host = cx.entity();
-        let list = bd_gui::interaction::virtual_list(
+        let list = bd_gui::virtual_list(
             "edit-tree",
             self.tree.len(),
             &self.scroll,
@@ -848,7 +845,7 @@ impl Render for EditView {
             },
             now,
         );
-        if self.sidebar_extent.moving(now) {
+        if self.sidebar_extent.is_moving(now) {
             w.request_animation_frame();
         }
         let sidebar_width = self

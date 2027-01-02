@@ -44,13 +44,13 @@ fn main() {
     let passed = Rc::new(Cell::new(false));
     let done = passed.clone();
     RuntimeApp::new()
-        .headless(headless)
+        .with_headless(headless)
         .run(move |cx: &mut App| {
             let Ok(spec) = AppWindowSpec::standard("org.babydragon.edit") else {
                 cx.quit();
                 return;
             };
-            let spec = spec.title("Edit").transparent(true);
+            let spec = spec.with_title("Edit").with_transparent(true);
             let opening = open_window_with_guard(
                 cx,
                 &spec,

@@ -101,7 +101,7 @@ pub struct EditView {
 impl EditView {
     pub fn new(paths: Vec<PathBuf>, split: bool, w: &mut Window, cx: &mut Context<Self>) -> Self {
         let field = |cx: &mut Context<Self>, name, placeholder, limit| {
-            cx.new(|cx| TextField::new(name, placeholder, "", limit, cx).expect("valid field"))
+            cx.new(|cx| TextField::try_new(name, placeholder, "", limit, cx).expect("valid field"))
         };
         let file_path = field(cx, "File path", "Path for file…", 4096);
         let quick = field(cx, "Quick Open", "Find files…", 1024);
@@ -261,8 +261,8 @@ impl EditView {
                     .filter(|_| !new)
                     .map_or_else(BTreeMap::new, |c| git::markers(&c.root, base.path()));
                 let editor = cx.new(|cx| {
-                    let mut field =
-                        DocumentField::new(label, base.text(), LIMIT, cx).expect("validated text");
+                    let mut field = DocumentField::try_new(label, base.text(), LIMIT, cx)
+                        .expect("validated text");
                     field.set_code_presentation(
                         CodePresentation {
                             line_numbers: true,

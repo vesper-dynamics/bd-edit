@@ -10,7 +10,7 @@ repository = "https://github.com/vesper-dynamics/bd-edit"
 [dependencies]
 bd-editor = { version = "^0.5.0", path = "../bd-editor" }
 bd-search = { version = "^0.5.0", path = "../bd-search" }
-bd-gui = { version = "^0.5.0", path = "../bd-gui", features = ["document"] }
+bd-gui = { version = "^0.6.0", path = "../bd-gui", features = ["document"] }
 bd-git = { version = "^0.5.0", path = "../bd-git" }
 tempfile = "3"
 rustix = { version = "=1.1.7", features = ["fs", "process"] }
