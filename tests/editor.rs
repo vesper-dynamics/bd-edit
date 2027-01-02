@@ -49,7 +49,8 @@ fn project_tree_search_and_unicode_find() {
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].line, 1);
     assert_eq!(catalog.quick("main.rs").unwrap().len(), 1);
-    let session = bd_editor::document::session::Session::new("😀 fixture\nfixture", 100).unwrap();
+    let session =
+        bd_editor::document::session::Session::try_new("😀 fixture\nfixture", 100).unwrap();
     let snap = session.committed();
     assert_eq!(find::next(&snap, "fixture", 0, false).unwrap(), Some(5..12));
     assert_eq!(

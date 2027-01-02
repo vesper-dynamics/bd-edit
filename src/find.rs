@@ -1,6 +1,6 @@
 //! Literal find over the shared committed document snapshot; offsets are UTF-8.
 use bd_editor::document::Snapshot;
-use bd_search::{Direction, Find, FindOptions, Progress};
+use bd_search::{Direction, Find, FindOptions, FindProgress, QueryError};
 use std::ops::Range;
 pub fn next(
     snapshot: &Snapshot,
@@ -17,16 +17,17 @@ pub fn next(
         ..Default::default()
     };
     let start = snapshot.position(offset).ok_or("Invalid search start")?;
-    let mut cursor = Find::literal_with_options(
+    let mut cursor = Find::literal(
         snapshot.revision(),
         snapshot.lines(),
         start,
         needle,
         options,
-    )?;
+    )
+    .map_err(QueryError::message)?;
     loop {
         match cursor.advance(snapshot.revision(), 256, |i| snapshot.line(i)) {
-            Progress::Found(row, r) => {
+            FindProgress::Found(row, r) => {
                 let base = snapshot.offset(row).ok_or("Invalid search row")?;
                 let range = base + r.start..base + r.end;
                 if snapshot.snap(range.start, bd_editor::buffer::Bias::Left) == range.start
@@ -35,9 +36,9 @@ pub fn next(
                     return Ok(Some(range));
                 }
             }
-            Progress::Pending => {}
-            Progress::End => return Ok(None),
-            Progress::Stale => return Err("Search became stale"),
+            FindProgress::Pending => {}
+            FindProgress::End => return Ok(None),
+            FindProgress::Stale => return Err("Search became stale"),
         }
     }
 }

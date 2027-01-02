@@ -1,6 +1,6 @@
 //! Bounded project tree and explicit content search; no implicit content scanning.
 use crate::files::{FileBase, LIMIT};
-use bd_search::Query;
+use bd_search::{Query, QueryError};
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -97,7 +97,7 @@ impl Catalog {
         if query.trim().is_empty() {
             return Ok(self.entries.iter().enumerate().map(|(i, _)| i).collect());
         }
-        let matcher = Query::parse(query)?;
+        let matcher = Query::parse(query).map_err(QueryError::message)?;
         let mut values = self
             .entries
             .iter()
@@ -112,7 +112,7 @@ impl Catalog {
         if query.trim().is_empty() {
             return Err("Enter a project search query");
         }
-        let matcher = Query::parse(query)?;
+        let matcher = Query::parse(query).map_err(QueryError::message)?;
         let mut hits = Vec::new();
         let mut bytes = 0;
         for entry in self.entries.iter().filter(|e| !e.directory) {

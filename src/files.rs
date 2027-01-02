@@ -86,7 +86,7 @@ fn anchor(dir: &fs::File) -> PathBuf {
     PathBuf::from(format!("/proc/self/fd/{}", dir.as_raw_fd()))
 }
 fn valid_text(text: &str) -> Result<()> {
-    bd_editor::document::session::Session::new(text, LIMIT)
+    bd_editor::document::session::Session::try_new(text, LIMIT)
         .map(|_| ())
         .map_err(|_| err("Unsupported or oversized document text"))
 }

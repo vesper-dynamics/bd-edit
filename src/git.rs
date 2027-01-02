@@ -1,8 +1,9 @@
 //! Read-only Git projections; never stage, commit or invoke an external agent.
+use bd_git::Comparison;
 use bd_gui::Role;
 use std::{collections::BTreeMap, path::Path};
 pub fn status(root: &Path) -> (String, BTreeMap<String, String>) {
-    let Ok(snapshot) = bd_git::inspect_full(root, 0) else {
+    let Ok(snapshot) = bd_git::inspect(root, 0) else {
         return ("No Git worktree at selected root".into(), BTreeMap::new());
     };
     let label = format!(
@@ -28,7 +29,7 @@ pub fn markers(root: &Path, path: &Path) -> BTreeMap<usize, Role> {
         return BTreeMap::new();
     };
     let mut markers = BTreeMap::new();
-    let Ok(worktree) = bd_git::diff_file(root, relative, false, 0) else {
+    let Ok(worktree) = bd_git::diff_file(root, relative, Comparison::Worktree, 0) else {
         return markers;
     };
     if worktree.binary {
@@ -37,7 +38,7 @@ pub fn markers(root: &Path, path: &Path) -> BTreeMap<usize, Role> {
     // Staged line coordinates refer to the index, not a divergent worktree.
     // Only use them when the worktree has no unstaged content changes.
     let diff = if worktree.hunks.is_empty() {
-        bd_git::diff_file(root, relative, true, 0).unwrap_or(worktree)
+        bd_git::diff_file(root, relative, Comparison::Staged, 0).unwrap_or(worktree)
     } else {
         worktree
     };
